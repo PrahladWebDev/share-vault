@@ -2,7 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   LayoutDashboard, Upload, Files, Settings, LogOut,
-  Shield, Users, HardDrive, ScrollText, Film, FileArchive
+  Shield, Users, HardDrive, ScrollText
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ThemeSwitcher from '../ui/ThemeSwitcher';
@@ -51,7 +51,6 @@ const Sidebar = ({ onClose }) => {
     { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/upload', icon: Upload, label: 'Upload File' },
     { to: '/files', icon: Files, label: 'My Files' },
-    { to: '/zip-converter', icon: FileArchive, label: 'ZIP Converter' },
     { to: '/settings', icon: Settings, label: 'Settings' },
   ];
 
@@ -60,7 +59,6 @@ const Sidebar = ({ onClose }) => {
     { to: '/admin/users', icon: Users, label: 'Users' },
     { to: '/admin/files', icon: HardDrive, label: 'All Files' },
     { to: '/admin/logs', icon: ScrollText, label: 'Cleanup Logs' },
-    { to: '/admin/videos', icon: Film, label: 'Video Vault' },
   ];
 
   return (

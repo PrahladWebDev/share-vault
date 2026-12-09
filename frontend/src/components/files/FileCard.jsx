@@ -67,10 +67,7 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
     ? `${window.location.origin}/share/${file.shareToken}`
     : null;
 
-  const viewable =
-    file.shareToken &&
-    file.itemType !== 'video' &&
-    file.isViewable;
+  const viewable = file.shareToken && file.isViewable;
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
@@ -106,7 +103,7 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
 
         {/* File Details */}
         <div className="flex-1 min-w-0 overflow-hidden">
-          {/* Filename + Video Badge */}
+          {/* Filename */}
           <div className="flex items-center gap-2 min-w-0">
             <p
               className="text-sm font-semibold text-white truncate min-w-0 flex-1"
@@ -114,12 +111,6 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
             >
               {truncateFilename(file.originalName, 32)}
             </p>
-
-            {file.itemType === 'video' && (
-              <span className="badge badge-purple flex-shrink-0 text-[10px]">
-                Video
-              </span>
-            )}
           </div>
 
           {/* Size + Uploaded Time */}
@@ -146,29 +137,25 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
       </div>
 
       {/* ================= META CHIPS ================= */}
-      {(file.expiresAt || file.itemType !== 'video') && (
-        <div className="flex items-center flex-wrap gap-1.5 mt-3">
-          {file.expiresAt && (
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors duration-300 ${
-                isExpiringSoon
-                  ? 'text-yellow-300 bg-yellow-500/15'
-                  : 'text-gray-400 bg-white/5'
-              }`}
-            >
-              <Clock size={10} className="flex-shrink-0" />
-              {countdown === 'Expired' ? 'Expired' : countdown}
-            </span>
-          )}
+      <div className="flex items-center flex-wrap gap-1.5 mt-3">
+        {file.expiresAt && (
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors duration-300 ${
+              isExpiringSoon
+                ? 'text-yellow-300 bg-yellow-500/15'
+                : 'text-gray-400 bg-white/5'
+            }`}
+          >
+            <Clock size={10} className="flex-shrink-0" />
+            {countdown === 'Expired' ? 'Expired' : countdown}
+          </span>
+        )}
 
-          {file.itemType !== 'video' && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-gray-400 bg-white/5">
-              <Download size={10} className="flex-shrink-0" />
-              {file.downloadCount || 0}
-            </span>
-          )}
-        </div>
-      )}
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-gray-400 bg-white/5">
+          <Download size={10} className="flex-shrink-0" />
+          {file.downloadCount || 0}
+        </span>
+      </div>
 
       {/* ================= ACTIONS ================= */}
       <div className="flex items-center justify-between mt-3 pt-2 border-t border-vault-border/60">
@@ -182,7 +169,7 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
             />
           )}
 
-          {onShare && file.itemType !== 'video' && (
+          {onShare && (
             <ActionButton onClick={() => onShare(file)} icon={Share2} label="Share" />
           )}
 

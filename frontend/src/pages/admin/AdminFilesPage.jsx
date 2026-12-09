@@ -1,7 +1,6 @@
 import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminAPI } from '../../api/admin';
-import { videosAPI } from '../../api/videos';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Pagination from '../../components/ui/Pagination';
 import EmptyState from '../../components/ui/EmptyState';
@@ -25,10 +24,9 @@ const AdminFilesPage = () => {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (target) =>
-      target.type === 'video' ? videosAPI.deleteVideo(target._id) : adminAPI.deleteFile(target._id),
+    mutationFn: (target) => adminAPI.deleteFile(target._id),
     onSuccess: () => {
-      toast.success(deleteTarget?.type === 'video' ? 'Video deleted' : 'File deleted');
+      toast.success('File deleted');
       setDeleteTarget(null);
       qc.invalidateQueries(['admin-files']);
     },
@@ -97,9 +95,6 @@ const AdminFilesPage = () => {
                         <span className="text-gray-200 truncate max-w-[180px]">
                           {truncateFilename(file.originalName, 28)}
                         </span>
-                        {file.type === 'video' && (
-                          <span className="badge badge-blue">Video</span>
-                        )}
                         {file.isAdminFile && (
                           <span className="badge badge-purple">Admin</span>
                         )}
@@ -112,7 +107,7 @@ const AdminFilesPage = () => {
                       {formatBytes(file.size)}
                     </td>
                     <td className="px-4 py-3 text-gray-400 font-mono">
-                      {file.type === 'video' ? '—' : file.downloadCount}
+                      {file.downloadCount}
                     </td>
                     <td className="px-4 py-3">
                       {file.expiresAt ? (
@@ -129,7 +124,7 @@ const AdminFilesPage = () => {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
-                        {file.type !== 'video' && file.shareToken && file.isViewable && (
+                        {file.shareToken && file.isViewable && (
                           <a
                             href={filesAPI.getViewUrl(file.shareToken)}
                             target="_blank"
@@ -163,7 +158,7 @@ const AdminFilesPage = () => {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => deleteMutation.mutate(deleteTarget)}
         isLoading={deleteMutation.isLoading}
-        title={deleteTarget?.type === 'video' ? 'Delete Video' : 'Delete File'}
+        title="Delete File"
         message={`Permanently delete "${deleteTarget?.originalName}"?`}
         confirmLabel="Delete"
       />

@@ -14,7 +14,6 @@ const minioClient = new Minio.Client({
 });
 
 const FILES_BUCKET = process.env.MINIO_FILES_BUCKET || 'sharevault-files';
-const VIDEOS_BUCKET = process.env.MINIO_VIDEOS_BUCKET || 'sharevault-videos';
 
 const ensureBucket = async (bucketName) => {
   const exists = await minioClient.bucketExists(bucketName).catch(() => false);
@@ -29,8 +28,7 @@ const ensureBucket = async (bucketName) => {
 // routes, which fetch the object server-side and pipe it to the client.
 const initMinio = async () => {
   await ensureBucket(FILES_BUCKET);
-  await ensureBucket(VIDEOS_BUCKET);
   logger.info('MinIO buckets ready');
 };
 
-module.exports = { minioClient, FILES_BUCKET, VIDEOS_BUCKET, initMinio };
+module.exports = { minioClient, FILES_BUCKET, initMinio };

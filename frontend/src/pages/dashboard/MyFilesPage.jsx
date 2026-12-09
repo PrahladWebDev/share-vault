@@ -1,7 +1,6 @@
 import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { filesAPI } from '../../api/files';
-import { videosAPI } from '../../api/videos';
 import FileCard from '../../components/files/FileCard';
 import ShareDialog from '../../components/files/ShareDialog';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -28,10 +27,9 @@ const MyFilesPage = () => {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (file) =>
-      file.itemType === 'video' ? videosAPI.deleteVideo(file._id) : filesAPI.deleteFile(file._id),
+    mutationFn: (file) => filesAPI.deleteFile(file._id),
     onSuccess: () => {
-      toast.success(deleteTarget?.itemType === 'video' ? 'Video deleted' : 'File deleted');
+      toast.success('File deleted');
       setDeleteTarget(null);
       qc.invalidateQueries(['my-files']);
       qc.invalidateQueries(['dashboard-stats']);

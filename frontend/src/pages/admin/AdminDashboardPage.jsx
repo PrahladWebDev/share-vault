@@ -4,7 +4,7 @@ import StatCard from '../../components/ui/StatCard';
 import { formatBytes, formatRelativeTime, getMimeIcon, truncateFilename, getErrorMessage } from '../../utils/formatters';
 import {
   Users, Files, Download, HardDrive, Upload, Trash2,
-  RefreshCw, Activity, Shield, Video
+  RefreshCw, Activity, Shield
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Spinner from '../../components/ui/Spinner';
@@ -70,22 +70,8 @@ const AdminDashboardPage = () => {
           <>
             <StatCard icon={Upload} label="Uploads Today" value={data?.uploadsToday ?? 0} color="yellow" />
             <StatCard icon={Trash2} label="Expired Today" value={data?.expiredFilesDeletedToday ?? 0} color="red" />
-            <StatCard icon={HardDrive} label="Files on Disk" value={(data?.diskUsage?.files ?? 0) + (data?.diskUsage?.videoFiles ?? 0)} sub="physical files" color="blue" />
+            <StatCard icon={HardDrive} label="Files on Disk" value={data?.diskUsage?.files ?? 0} sub="physical files" color="blue" />
             <StatCard icon={Activity} label="Disk Usage" value={formatBytes(data?.diskUsage?.total || 0)} color="green" />
-          </>
-        )}
-      </div>
-
-      {/* Video stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {isLoading ? (
-          Array(2).fill(0).map((_, i) => (
-            <div key={i} className="card"><div className="skeleton h-16 w-full rounded" /></div>
-          ))
-        ) : (
-          <>
-            <StatCard icon={Video} label="Total Videos" value={data?.totalVideos ?? 0} color="purple" />
-            <StatCard icon={HardDrive} label="Video Storage" value={formatBytes(data?.videoStorageUsed || 0)} color="brand" />
           </>
         )}
       </div>
@@ -118,13 +104,10 @@ const AdminDashboardPage = () => {
                   <tr key={file._id} className="hover:bg-vault-muted/30 transition-colors">
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
-                        <span>{file.itemType === 'video' ? '🎬' : getMimeIcon(file.mimeType)}</span>
+                        <span>{getMimeIcon(file.mimeType)}</span>
                         <span className="text-gray-200 truncate max-w-[180px]">
                           {truncateFilename(file.originalName, 28)}
                         </span>
-                        {file.itemType === 'video' && (
-                          <span className="badge badge-purple flex-shrink-0 text-[10px]">Video</span>
-                        )}
                       </div>
                     </td>
                     <td className="py-3 pr-4 text-gray-400 truncate max-w-[120px]">
@@ -134,7 +117,7 @@ const AdminDashboardPage = () => {
                       {formatBytes(file.size)}
                     </td>
                     <td className="py-3 pr-4 text-gray-400 font-mono">
-                      {file.itemType === 'video' ? '—' : file.downloadCount}
+                      {file.downloadCount}
                     </td>
                     <td className="py-3 text-gray-500 text-xs">
                       {formatRelativeTime(file.uploadedAt)}

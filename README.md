@@ -2,7 +2,7 @@
 
 A production-ready MERN stack application for secure file sharing with auto-expiry, role-based access, storage limits, and public share links.
 
-ShareVault uses **MinIO S3-compatible object storage** for storing uploaded files and videos, while MongoDB stores file metadata, ownership, subscriptions, and application data.
+ShareVault uses **MinIO S3-compatible object storage** for storing uploaded files, while MongoDB stores file metadata, ownership, subscriptions, and application data.
 
 ---
 
@@ -50,7 +50,5 @@ ShareVault uses **MinIO S3-compatible object storage** for storing uploaded file
                     MongoDB Atlas                    MinIO
                     Application Data              Object Storage
                                                       |
-                              +-----------------------+----------------+
-                              |                                        |
-                              v                                        v
-                       sharevault-files                       sharevault-videos
+                                                      v
+                                               sharevault-files

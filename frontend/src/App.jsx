@@ -18,14 +18,12 @@ import DashboardPage from './pages/dashboard/DashboardPage';
 import UploadPage from './pages/dashboard/UploadPage';
 import MyFilesPage from './pages/dashboard/MyFilesPage';
 import SettingsPage from './pages/dashboard/SettingsPage';
-import ZipConverterPage from './pages/dashboard/ZipConverterPage';
 
 // Admin pages
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminFilesPage from './pages/admin/AdminFilesPage';
 import AdminLogsPage from './pages/admin/AdminLogsPage';
-import AdminVideoVaultPage from './pages/admin/AdminVideoVaultPage';
 
 // Public
 import ShareDownloadPage from './pages/ShareDownloadPage';
@@ -67,7 +65,6 @@ function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/upload" element={<UploadPage />} />
               <Route path="/files" element={<MyFilesPage />} />
-              <Route path="/zip-converter" element={<ZipConverterPage />} />
               <Route path="/settings" element={<SettingsPage />} />
 
               {/* Admin routes */}
@@ -100,14 +97,6 @@ function App() {
                 element={
                   <ProtectedRoute adminOnly>
                     <AdminLogsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/admin/videos"
-                element={
-                  <ProtectedRoute adminOnly>
-                    <AdminVideoVaultPage />
                   </ProtectedRoute>
                 }
               />

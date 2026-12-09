@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import StatCard from '../../components/ui/StatCard';
 import { formatBytes, formatRelativeTime, getMimeIcon, formatCountdown, truncateFilename } from '../../utils/formatters';
 import {
-  HardDrive, Files, Upload, Download, Share2, Clock, ArrowRight, FileArchive, AlertTriangle, FolderOpen
+  HardDrive, Files, Upload, Download, Share2, Clock, ArrowRight, AlertTriangle, FolderOpen
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -65,10 +65,6 @@ const DashboardPage = () => {
             <Link to="/upload" className="btn-primary">
               <Upload size={16} />
               Upload File
-            </Link>
-            <Link to="/zip-converter" className="btn-secondary">
-              <FileArchive size={16} />
-              ZIP Converter
             </Link>
           </div>
         </div>
@@ -172,9 +168,6 @@ const DashboardPage = () => {
                         <p className="text-sm font-medium text-white truncate">
                           {truncateFilename(file.originalName, 40)}
                         </p>
-                        {file.itemType === 'video' && (
-                          <span className="badge badge-purple flex-shrink-0 text-[10px]">Video</span>
-                        )}
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5">
                         {formatBytes(file.size)} · {formatRelativeTime(file.uploadedAt)}
@@ -211,12 +204,6 @@ const DashboardPage = () => {
                 ? 'Unlimited uploads'
                 : `${data?.remainingUploads ?? 0} upload${data?.remainingUploads !== 1 ? 's' : ''} remaining`
             }
-          />
-          <QuickAction
-            to="/zip-converter"
-            icon={FileArchive}
-            title="ZIP Converter"
-            sub="Compress files into a ZIP archive"
           />
           <QuickAction
             to="/files"

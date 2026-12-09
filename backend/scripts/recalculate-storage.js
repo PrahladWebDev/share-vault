@@ -7,7 +7,7 @@
  * pushed usedStorage below zero (the dashboard then showed "NaN undefined").
  *
  * The correct value is the total size of the user's File documents with
- * status 'ready' (videos are stored separately and added on the dashboard).
+ * status 'ready'.
  *
  * DRY RUN by default — it only prints what it would change.
  *

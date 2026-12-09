@@ -1,6 +1,5 @@
 const User = require('../models/User');
 const File = require('../models/File');
-const Video = require('../models/Video');
 const CleanupLog = require('../models/CleanupLog');
 const { performFileDeletion } = require('../services/fileService');
 const { runCleanup } = require('../services/cleanupService');
@@ -16,72 +15,44 @@ const getAdminDashboard = async (req, res, next) => {
       totalUsers,
       totalFiles,
       uploadsToday,
-      videoUploadsToday,
       downloadStats,
       storageStats,
-      videoStorageStats,
       expiredToday,
-      recentFileUploads,
-      recentVideoUploads,
+      recentUploads,
     ] = await Promise.all([
       User.countDocuments({ role: 'user' }),
       File.countDocuments({ isExpired: false }),
       File.countDocuments({ uploadedAt: { $gte: todayStart } }),
-      Video.countDocuments({ uploadedAt: { $gte: todayStart } }),
       File.aggregate([{ $group: { _id: null, total: { $sum: '$downloadCount' } } }]),
       File.aggregate([{ $group: { _id: null, total: { $sum: '$size' } } }]),
-      Video.aggregate([{ $group: { _id: null, total: { $sum: '$size' }, count: { $sum: 1 } } }]),
       CleanupLog.countDocuments({ deletedAt: { $gte: todayStart }, reason: 'expired' }),
       File.find({ isExpired: false })
         .sort({ uploadedAt: -1 })
         .limit(10)
         .populate('owner', 'name email')
         .lean(),
-      Video.find()
-        .sort({ uploadedAt: -1 })
-        .limit(10)
-        .populate('uploadedBy', 'name email')
-        .lean(),
     ]);
 
     const fileStorageTotal = storageStats[0]?.total || 0;
-    const videoStorageTotal = videoStorageStats[0]?.total || 0;
-    const videoCount = videoStorageStats[0]?.count || 0;
 
-    // Merge recent files + recent videos into a single activity feed
-    const recentUploads = [
-      ...recentFileUploads.map((f) => ({ ...f, itemType: 'file' })),
-      ...recentVideoUploads.map((v) => ({
-        ...v,
-        itemType: 'video',
-        owner: v.uploadedBy,
-        downloadCount: null,
-      })),
-    ]
-      .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt))
-      .slice(0, 10);
-
-    // Storage usage now comes straight from MongoDB rather than scanning a
-    // local uploads/videos directory — with MinIO the actual bytes live on
-    // the object store, but we already track exact sizes/counts per file,
+    // Storage usage comes straight from MongoDB rather than scanning a
+    // local uploads directory — with MinIO the actual bytes live on the
+    // object store, but we already track exact sizes/counts per file,
     // so there's no need to reach out to MinIO just to re-derive totals.
     const diskUsage = {
-      total: fileStorageTotal + videoStorageTotal,
+      total: fileStorageTotal,
       files: totalFiles,
-      videoFiles: videoCount,
     };
 
     return ApiResponse.success(
       res,
       {
         totalUsers,
-        totalFiles: totalFiles + videoCount,
-        uploadsToday: uploadsToday + videoUploadsToday,
+        totalFiles,
+        uploadsToday,
         totalDownloads: downloadStats[0]?.total || 0,
-        storageUsed: fileStorageTotal + videoStorageTotal,
+        storageUsed: fileStorageTotal,
         fileStorageUsed: fileStorageTotal,
-        videoStorageUsed: videoStorageTotal,
-        totalVideos: videoCount,
         diskUsage,
         expiredFilesDeletedToday: expiredToday,
         recentUploads,
@@ -191,22 +162,9 @@ const getAllFiles = async (req, res, next) => {
       ? { originalName: { $regex: search, $options: 'i' } }
       : {};
 
-    // Regular uploads (File collection) and admin-uploaded videos (Video
-    // collection) are stored separately, but the admin "All Files" view
-    // should show both. $unionWith merges them into one sorted, paginated
-    // list rather than the previous File-only query.
     const pipeline = [
       { $match: { isExpired: false, ...searchMatch } },
-      { $addFields: { type: 'file', ownerId: '$owner' } },
-      {
-        $unionWith: {
-          coll: 'videos',
-          pipeline: [
-            { $match: searchMatch },
-            { $addFields: { type: 'video', ownerId: '$uploadedBy' } },
-          ],
-        },
-      },
+      { $addFields: { ownerId: '$owner' } },
       { $sort: { uploadedAt: -1 } },
       {
         $facet: {
@@ -231,7 +189,6 @@ const getAllFiles = async (req, res, next) => {
                 downloadCount: 1,
                 expiresAt: 1,
                 isAdminFile: 1,
-                type: 1,
                 shareToken: 1,
                 isViewable: 1,
                 'owner._id': 1,

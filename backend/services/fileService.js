@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const File = require('../models/File');
 const User = require('../models/User');
-const Video = require('../models/Video');
 const CleanupLog = require('../models/CleanupLog');
 const { generateShareToken } = require('../utils/tokenGenerator');
 const { detectIsViewable } = require('../utils/viewableFiles');
@@ -146,30 +145,20 @@ const generateUniqueShareToken = async () => {
 
 const getUserFiles = async (userId, page = 1, limit = 10, search = '') => {
   const query = { owner: userId, isExpired: false };
-  const videoQuery = { uploadedBy: userId };
 
   if (search) {
     query.originalName = { $regex: search, $options: 'i' };
-    videoQuery.originalName = { $regex: search, $options: 'i' };
   }
 
-  const [files, videos] = await Promise.all([
-    File.find(query).sort({ uploadedAt: -1 }).lean(),
-    Video.find(videoQuery).sort({ uploadedAt: -1 }).lean(),
+  const skip = (page - 1) * limit;
+
+  const [files, total] = await Promise.all([
+    File.find(query).sort({ uploadedAt: -1 }).skip(skip).limit(limit).lean(),
+    File.countDocuments(query),
   ]);
 
-  // Files and videos live in separate collections, so merge + sort + paginate in memory
-  const combined = [
-    ...files.map((f) => ({ ...f, itemType: 'file' })),
-    ...videos.map((v) => ({ ...v, itemType: 'video' })),
-  ].sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
-
-  const total = combined.length;
-  const skip = (page - 1) * limit;
-  const paged = combined.slice(skip, skip + limit);
-
   return {
-    files: paged,
+    files,
     pagination: {
       page,
       limit,
@@ -275,7 +264,7 @@ const getUserDashboardData = async (userId) => {
   const windowStart = new Date(Date.now() - ROLLING_WINDOW_MS);
   const todayStart = new Date(now.setHours(0, 0, 0, 0));
 
-  const [user, totalFiles, uploadsToday, uploadsInWindow, totalDownloads, videoStats] = await Promise.all([
+  const [user, totalFiles, uploadsToday, uploadsInWindow, totalDownloads, recentFiles] = await Promise.all([
     User.findById(userId),
     File.countDocuments({ owner: userId, isExpired: false }),
     File.countDocuments({ owner: userId, uploadedAt: { $gte: todayStart } }),
@@ -284,39 +273,17 @@ const getUserDashboardData = async (userId) => {
       { $match: { owner: userId } },
       { $group: { _id: null, total: { $sum: '$downloadCount' } } },
     ]),
-    Video.aggregate([
-      { $match: { uploadedBy: userId } },
-      { $group: { _id: null, total: { $sum: '$size' }, count: { $sum: 1 } } },
-    ]),
-  ]);
-
-  const [recentFilesRaw, recentVideosRaw] = await Promise.all([
     File.find({ owner: userId, isExpired: false })
       .sort({ uploadedAt: -1 })
       .limit(5)
       .lean(),
-    Video.find({ uploadedBy: userId })
-      .sort({ uploadedAt: -1 })
-      .limit(5)
-      .lean(),
   ]);
 
-  const recentFiles = [
-    ...recentFilesRaw.map((f) => ({ ...f, itemType: 'file' })),
-    ...recentVideosRaw.map((v) => ({ ...v, itemType: 'video' })),
-  ]
-    .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt))
-    .slice(0, 5);
-
-  const totalVideos = videoStats[0]?.count || 0;
-  const videoStorageUsed = videoStats[0]?.total || 0;
   const isAdmin = user.role === 'admin';
 
   return {
-    storageUsed: Math.max(0, user.usedStorage || 0) + videoStorageUsed,
-    totalFiles: totalFiles + totalVideos,
-    totalVideos,
-    videoStorageUsed,
+    storageUsed: Math.max(0, user.usedStorage || 0),
+    totalFiles,
     uploadsToday,
     unlimitedUploads: isAdmin,
     remainingUploads: isAdmin ? null : Math.max(0, DAILY_UPLOAD_LIMIT - uploadsInWindow),
