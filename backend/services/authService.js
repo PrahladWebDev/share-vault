@@ -199,6 +199,16 @@ const verifyGoogleToken = async (credential) => {
   }
 };
 
+// Only accept image links that really point at Google.
+const googlePhoto = (profile) => {
+  try {
+    const url = new URL(profile.picture);
+    return url.protocol === 'https:' && url.hostname.endsWith('.googleusercontent.com') ? url.href : null;
+  } catch (err) {
+    return null;
+  }
+};
+
 const loginWithGoogle = async (credential, meta) => {
   const profile = await verifyGoogleToken(credential);
   const email = profile.email.toLowerCase();
@@ -227,6 +237,8 @@ const loginWithGoogle = async (credential, meta) => {
       logger.info(`New user registered with Google: ${email}`);
     }
   }
+  // Refreshed on every Google sign-in, since people change their photo.
+  await User.updateOne({ _id: user._id }, { avatarUrl: googlePhoto(profile) });
   return finishSignIn(user, meta);
 };
 
@@ -237,6 +249,7 @@ const connectGoogle = async (userId, credential) => {
   }
   const user = await User.findById(userId);
   user.googleId = profile.sub;
+  user.avatarUrl = googlePhoto(profile);
   if (profile.email.toLowerCase() === user.email) user.emailVerified = true;
   await user.save();
   return user;

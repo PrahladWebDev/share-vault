@@ -54,6 +54,7 @@ const userSchema = new mongoose.Schema(
       type: Date,
     },
     googleId: { type: String, unique: true, sparse: true },
+    avatarUrl: { type: String, default: null }, // Google profile photo
     emailVerified: { type: Boolean, default: false },
     emailVerifyToken: { type: String, select: false },
     emailVerifyExpires: { type: Date, select: false },

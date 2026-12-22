@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ThemeSwitcher from '../ui/ThemeSwitcher';
+import Avatar from '../ui/Avatar';
 import Logo from '../ui/Logo';
 
 const NavItem = ({ to, icon: Icon, label, end, onClick }) => (
@@ -73,9 +74,7 @@ const Sidebar = ({ onClose }) => {
       {/* User */}
       <div className="px-4 pb-4">
         <div className="flex items-center gap-3 p-3 rounded-2xl bg-brand-600/10">
-          <div className="w-10 h-10 rounded-full bg-brand-600 flex items-center justify-center text-sm font-semibold text-white flex-shrink-0">
-            {user?.name?.[0]?.toUpperCase()}
-          </div>
+          <Avatar user={user} />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-white truncate">{user?.name}</p>
             <p className="text-xs text-gray-400 truncate">{user?.email}</p>

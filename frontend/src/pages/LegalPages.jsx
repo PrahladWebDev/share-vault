@@ -50,7 +50,7 @@ export const PrivacyPage = () => (
     <Section title="What we collect">
       <ul>
         <li><strong>Account:</strong> your name, email address and password. The password is stored only as a secure hash.</li>
-        <li><strong>Google sign-in, if you use it:</strong> your name, email address and Google account ID. We do not get your Google password, and we do not access your Gmail, Drive or contacts.</li>
+        <li><strong>Google sign-in, if you use it:</strong> your name, email address, profile photo and Google account ID. We do not get your Google password, and we do not access your Gmail, Drive or contacts.</li>
         <li><strong>Files:</strong> the files you upload, with their names, sizes, types, folders, tags and link settings.</li>
         <li><strong>Devices:</strong> the browser details and IP address of each device you sign in from, so you can review and sign out your devices.</li>
         <li><strong>Visits to shared links:</strong> the time, country, device type and browser. The file's owner can see these. We work out the country from the IP address and do not show the IP address to the owner.</li>
