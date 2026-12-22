@@ -7,6 +7,11 @@ import {
   Copy,
   Check,
   Eye,
+  Pencil,
+  BarChart3,
+  Lock,
+  ShieldCheck,
+  Inbox,
 } from 'lucide-react';
 
 import {
@@ -18,6 +23,7 @@ import {
 } from '../../utils/formatters';
 
 import { filesAPI } from '../../api/files';
+import { copyText, missingKey, shareUrlFor } from '../../utils/share';
 import toast from 'react-hot-toast';
 
 // Tinted tile background per file type — mirrors the switch in getMimeIcon
@@ -60,26 +66,41 @@ const ActionButton = ({ onClick, href, icon: Icon, label, tone = 'default' }) =>
   );
 };
 
-const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
+const STATUS = {
+  processing: ['Processing…', 'text-brand-200 bg-brand-600/15'],
+  rejected: ['Blocked', 'text-red-300 bg-red-500/15'],
+  failed: ['Failed', 'text-red-300 bg-red-500/15'],
+};
+
+const Chip = ({ icon: Icon, className = 'text-gray-400 bg-white/5', title, children }) => (
+  <span title={title} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium max-w-full ${className}`}>
+    {Icon && <Icon size={10} className="flex-shrink-0" />}
+    <span className="truncate">{children}</span>
+  </span>
+);
+
+const FileCard = ({ file, onDelete, onShare, onEdit, onStats, onTag, selected, onSelect, isAdmin = false, index = 0 }) => {
   const [copied, setCopied] = useState(false);
 
-  const shareUrl = file.shareToken
-    ? `${window.location.origin}/share/${file.shareToken}`
-    : null;
+  const ready = !file.status || file.status === 'ready';
+  const shareUrl = ready ? shareUrlFor(file) : null;
 
-  const viewable = file.shareToken && file.isViewable;
+  const viewable = shareUrl && file.isViewable;
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
 
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      toast.success('Link copied!');
-      setTimeout(() => setCopied(false), 2000);
-    } catch (error) {
-      toast.error('Failed to copy link');
+    if (missingKey(file)) {
+      toast.error('This file was encrypted in another browser. Use the full link you copied when uploading');
+      return;
     }
+    if (!(await copyText(shareUrl))) {
+      toast.error('Failed to copy link');
+      return;
+    }
+    setCopied(true);
+    toast.success('Link copied!');
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const countdown = formatCountdown(file.expiresAt);
@@ -89,7 +110,7 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
 
   return (
     <div
-      className="card group min-w-0 overflow-hidden animate-slide-up transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/30 hover:border-brand-600/40"
+      className={`card group min-w-0 overflow-hidden animate-slide-up transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/30 hover:border-brand-600/40 ${selected ? '!border-brand-500 !bg-brand-600/10' : ''}`}
       style={{ animationDelay: `${Math.min(index, 10) * 40}ms`, animationFillMode: 'backwards' }}
     >
       {/* ================= FILE INFO ================= */}
@@ -98,7 +119,16 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
         <div
           className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0 transition-transform duration-300 group-hover:scale-105 ${getTileClasses(file.mimeType)}`}
         >
-          {getMimeIcon(file.mimeType)}
+          {file.hasThumb ? (
+            <img
+              src={filesAPI.getThumbUrl(file.shareToken, file.ownerKey)}
+              alt=""
+              loading="lazy"
+              className="h-full w-full rounded-2xl object-cover"
+            />
+          ) : (
+            getMimeIcon(file.mimeType)
+          )}
         </div>
 
         {/* File Details */}
@@ -111,6 +141,15 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
             >
               {truncateFilename(file.originalName, 32)}
             </p>
+            {onSelect && (
+              <input
+                type="checkbox"
+                checked={!!selected}
+                onChange={() => onSelect(file)}
+                aria-label={`Select ${file.originalName}`}
+                className="h-4 w-4 flex-shrink-0 cursor-pointer accent-brand-500"
+              />
+            )}
           </div>
 
           {/* Size + Uploaded Time */}
@@ -154,12 +193,29 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-gray-400 bg-white/5">
           <Download size={10} className="flex-shrink-0" />
           {file.downloadCount || 0}
+          {file.maxDownloads ? ` / ${file.maxDownloads}` : ''}
         </span>
+        {STATUS[file.status] && (
+          <Chip className={STATUS[file.status][1]} title={file.statusMessage || undefined}>{STATUS[file.status][0]}</Chip>
+        )}
+        {file.hasPassword && <Chip icon={Lock}>Password</Chip>}
+        {file.encrypted && <Chip icon={ShieldCheck} className="text-emerald-300 bg-emerald-500/15">Encrypted</Chip>}
+        {file.fileRequest && <Chip icon={Inbox}>From {file.uploaderName || 'a request'}</Chip>}
+        {(file.tags || []).map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            onClick={() => onTag?.(tag)}
+            className="px-2.5 py-1 rounded-full text-[11px] font-medium text-brand-200 bg-brand-600/15 hover:bg-brand-600/30 transition-colors"
+          >
+            #{tag}
+          </button>
+        ))}
       </div>
 
       {/* ================= ACTIONS ================= */}
       <div className="flex items-center justify-between mt-3 pt-2 border-t border-vault-border/60">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center flex-wrap">
           {shareUrl && (
             <ActionButton
               onClick={handleCopyLink}
@@ -169,17 +225,20 @@ const FileCard = ({ file, onDelete, onShare, isAdmin = false, index = 0 }) => {
             />
           )}
 
-          {onShare && (
+          {onShare && shareUrl && (
             <ActionButton onClick={() => onShare(file)} icon={Share2} label="Share" />
           )}
 
           {viewable && (
             <ActionButton
-              href={filesAPI.getViewUrl(file.shareToken)}
+              href={filesAPI.getViewUrl(file.shareToken, file.ownerKey)}
               icon={Eye}
               label="View"
             />
           )}
+
+          {onStats && ready && <ActionButton onClick={() => onStats(file)} icon={BarChart3} label="Stats" />}
+          {onEdit && <ActionButton onClick={() => onEdit(file)} icon={Pencil} label="Rename, folder and tags" />}
         </div>
 
         <ActionButton onClick={() => onDelete(file)} icon={Trash2} label="Delete" tone="danger" />

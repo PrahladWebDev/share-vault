@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
+import NotificationBell from './NotificationBell';
 import { Menu } from 'lucide-react';
 import Logo from '../ui/Logo';
 
@@ -51,18 +52,21 @@ const AppLayout = () => {
       )}
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Mobile top app bar */}
-        <header className="lg:hidden flex items-center gap-2 h-14 px-2 border-b border-vault-border/60 bg-vault-panel/90 backdrop-blur">
+      <div className="relative flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* Mobile top app bar. On desktop only the bell is left of it. */}
+        <header className="relative z-30 flex items-center gap-2 h-14 px-2 border-b border-vault-border/60 bg-vault-panel/90 backdrop-blur lg:h-12 lg:px-6 lg:border-0 lg:bg-transparent lg:backdrop-blur-none">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open navigation"
-            className="icon-btn"
+            className="icon-btn lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <Logo size={28} className="!gap-2" wordmarkClassName="text-base" />
+          <Logo size={28} className="!gap-2 lg:!hidden" wordmarkClassName="text-base" />
+          <div className="ml-auto">
+            <NotificationBell />
+          </div>
         </header>
 
         <main className="flex-1 overflow-y-auto app-backdrop">

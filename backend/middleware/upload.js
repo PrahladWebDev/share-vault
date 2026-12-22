@@ -1,21 +1,12 @@
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
-const os = require('os');
 const { generateStoredFilename } = require('../utils/tokenGenerator');
-const logger = require('../utils/logger');
+const { TMP_DIR } = require('../utils/tempFiles');
+const { limitsFor } = require('../config/features');
 
-// Files land here after multer parses the multipart request. The request
-// handler responds as soon as this is done — virus scanning and the MinIO
-// push happen afterwards, in the background (see fileService.processUploadedFile),
-// so a slow scan/storage push never blocks the HTTP response. Temp files are
-// removed by that background step once it finishes (clean, rejected, or failed).
-const TMP_DIR = process.env.TMP_UPLOAD_DIR || path.join(os.tmpdir(), 'sharevault-uploads');
-
-if (!fs.existsSync(TMP_DIR)) {
-  fs.mkdirSync(TMP_DIR, { recursive: true });
-}
-
+// Files land in TMP_DIR after multer parses the request. Scanning and the MinIO
+// push happen afterwards, through the queue (see services/queueService.js), so
+// a slow scan never blocks the HTTP response.
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, TMP_DIR);
@@ -41,21 +32,13 @@ const fileFilter = (req, file, cb) => {
 };
 
 const createUploadMiddleware = (req, res, next) => {
-  const isAdmin = req.user?.role === 'admin';
-  const maxSize = isAdmin
-    ? Infinity
-    : parseInt(process.env.MAX_FILE_SIZE_USER) || 524288000; // 500MB default
-
-  const upload = multer({
+  // On a file-request link the limit is the link owner's.
+  const { maxFileSize } = limitsFor(req.requestOwner || req.user);
+  multer({
     storage,
     fileFilter,
-    limits: isAdmin ? {} : { fileSize: maxSize },
-  }).single('file');
-
-  upload(req, res, (err) => {
-    if (err) return next(err);
-    next();
-  });
+    limits: maxFileSize === null ? {} : { fileSize: maxFileSize },
+  }).single('file')(req, res, next);
 };
 
 module.exports = { createUploadMiddleware, TMP_DIR };

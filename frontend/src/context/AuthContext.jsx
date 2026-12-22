@@ -61,12 +61,19 @@ export const AuthProvider = ({ children }) => {
     return () => clearTimeout(timeout);
   }, []);
 
-  const login = async (email, password) => {
-    const res = await authAPI.login({ email, password });
-    const { user: userData, accessToken } = res.data.data;
-    saveUser(userData, accessToken);
-    return userData;
+  /** Stores the result of any sign-in call. If the account has 2FA on, returns
+   *  { twoFactorRequired, pendingToken } instead of a user. */
+  const finishSignIn = (res) => {
+    const data = res.data.data;
+    if (data.twoFactorRequired) return data;
+    saveUser(data.user, data.accessToken);
+    return data.user;
   };
+
+  const login = async (email, password) => finishSignIn(await authAPI.login({ email, password }));
+  const loginTwoFactor = async (pendingToken, code) =>
+    finishSignIn(await authAPI.loginTwoFactor({ pendingToken, code }));
+  const loginWithGoogle = async (credential) => finishSignIn(await authAPI.google(credential));
 
   const register = async (name, email, password) => {
     const res = await authAPI.register({ name, email, password });
@@ -97,6 +104,8 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated,
         isAdmin,
         login,
+        loginTwoFactor,
+        loginWithGoogle,
         register,
         logout,
         updateUser,

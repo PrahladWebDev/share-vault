@@ -25,7 +25,7 @@ const cleanupLogSchema = new mongoose.Schema(
     },
     reason: {
       type: String,
-      enum: ['expired', 'manual_user', 'manual_admin', 'cron_cleanup'],
+      enum: ['expired', 'manual_user', 'manual_admin', 'cron_cleanup', 'download_limit', 'reported'],
       required: true,
     },
     status: {

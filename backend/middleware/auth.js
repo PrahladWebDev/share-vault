@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Session = require('../models/Session');
 const ApiResponse = require('../utils/apiResponse');
 const logger = require('../utils/logger');
 
@@ -22,7 +23,19 @@ const authenticate = async (req, res, next) => {
       return ApiResponse.unauthorized(res, 'Invalid access token');
     }
 
-    const user = await User.findById(decoded.id).select('-password -refreshToken');
+    // Other tokens signed with the same secret (2FA step, share keys, video
+    // streams) carry a purpose and must never work as an access token.
+    if (decoded.purpose || !decoded.id) {
+      return ApiResponse.unauthorized(res, 'Invalid access token');
+    }
+
+    const [user, session] = await Promise.all([
+      User.findById(decoded.id).select('-password -refreshToken'),
+      decoded.sid ? Session.exists({ _id: decoded.sid }) : true,
+    ]);
+    if (!session) {
+      return ApiResponse.unauthorized(res, 'You have been signed out');
+    }
     if (!user) {
       return ApiResponse.unauthorized(res, 'User not found');
     }
@@ -32,6 +45,7 @@ const authenticate = async (req, res, next) => {
     }
 
     req.user = user;
+    req.sessionId = decoded.sid;
     next();
   } catch (error) {
     logger.error('Authentication error:', error);

@@ -3,7 +3,7 @@ import Logo, { LogoMark, Wordmark } from '../ui/Logo';
 
 const FEATURES = [
   { icon: ShieldCheck, label: 'Encrypted', desc: 'JWT-secured transfers' },
-  { icon: Clock, label: 'Auto-expiry', desc: '24h for user files' },
+  { icon: Clock, label: 'Auto-expiry', desc: '1 hour to 7 days' },
   { icon: Link2, label: 'Instant links', desc: 'No login to download' },
 ];
 

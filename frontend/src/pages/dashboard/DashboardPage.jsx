@@ -46,6 +46,11 @@ const DashboardPage = () => {
     refetchInterval: 60000,
   });
 
+  const { data: limit } = useQuery({
+    queryKey: ['upload-limit'],
+    queryFn: () => filesAPI.getUploadLimit().then((r) => r.data.data),
+  });
+
   const limitReached = !isLoading && !data?.unlimitedUploads && data?.remainingUploads === 0;
 
   return (
@@ -86,12 +91,13 @@ const DashboardPage = () => {
               icon={Files}
               label="Total Files"
               value={data?.totalFiles ?? 0}
+              sub={`${data?.activeShareLinks ?? 0} active links`}
               color="blue"
             />
             <StatCard
               icon={Upload}
               label="Remaining Uploads"
-              value={data?.unlimitedUploads ? '∞/∞' : `${data?.remainingUploads ?? 0}/2`}
+              value={data?.unlimitedUploads ? '∞/∞' : `${data?.remainingUploads ?? 0}/${data?.uploadLimit ?? 0}`}
               sub={data?.unlimitedUploads ? 'no daily limit' : 'resets every 24h'}
               color={!data?.unlimitedUploads && data?.remainingUploads === 0 ? 'red' : 'green'}
             />
@@ -112,7 +118,7 @@ const DashboardPage = () => {
           <div>
             <p className="text-sm font-medium text-yellow-300">Upload limit reached</p>
             <p className="text-xs text-yellow-500 mt-0.5">
-              You've used your 2 daily uploads. Your limit resets on a rolling 24-hour basis.
+              You've used all {data?.uploadLimit} of your daily uploads. Your limit resets on a rolling 24-hour basis.
             </p>
           </div>
         </div>
@@ -220,7 +226,7 @@ const DashboardPage = () => {
               <p className="text-xs text-gray-400">{formatBytes(data?.storageUsed || 0)} used</p>
             </div>
             <p className="text-xs text-gray-500">
-              {data?.unlimitedUploads ? 'No file size limit' : 'Max 500 MB per file'}
+              {data?.unlimitedUploads ? 'No file size limit' : `Max ${formatBytes(limit?.maxFileSize)} per file`}
             </p>
           </div>
         </div>

@@ -53,6 +53,20 @@ const userSchema = new mongoose.Schema(
     lastLogin: {
       type: Date,
     },
+    googleId: { type: String, unique: true, sparse: true },
+    emailVerified: { type: Boolean, default: false },
+    emailVerifyToken: { type: String, select: false },
+    emailVerifyExpires: { type: Date, select: false },
+    twoFactorEnabled: { type: Boolean, default: false },
+    twoFactorSecret: { type: String, select: false },
+    twoFactorLastStep: { type: Number, default: 0, select: false },
+    twoFactorRecovery: { type: [String], default: undefined, select: false },
+    emailOnDownload: { type: Boolean, default: false },
+    // Per-user overrides set by an admin. null = use the plan's default.
+    dailyUploadLimit: { type: Number, default: null, min: 0 },
+    maxFileSize: { type: Number, default: null, min: 0 },
+    plan: { type: String, enum: ['free', 'pro'], default: 'free' },
+    planExpiresAt: { type: Date, default: null },
   },
   {
     timestamps: true,
@@ -62,6 +76,11 @@ const userSchema = new mongoose.Schema(
         delete ret.refreshToken;
         delete ret.passwordResetToken;
         delete ret.passwordResetExpires;
+        delete ret.emailVerifyToken;
+        delete ret.emailVerifyExpires;
+        delete ret.twoFactorSecret;
+        delete ret.twoFactorLastStep;
+        delete ret.twoFactorRecovery;
         return ret;
       },
     },

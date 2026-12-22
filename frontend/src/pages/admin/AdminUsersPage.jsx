@@ -5,10 +5,38 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Pagination from '../../components/ui/Pagination';
 import EmptyState from '../../components/ui/EmptyState';
 import { formatBytes, formatDate, getErrorMessage } from '../../utils/formatters';
-import { Users, Search, Trash2, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Users, Search, Trash2, SlidersHorizontal, ToggleLeft, ToggleRight } from 'lucide-react';
 import toast from 'react-hot-toast';
+import Modal from '../../components/ui/Modal';
+import Field from '../../components/ui/Field';
+import Spinner from '../../components/ui/Spinner';
+
+const LimitsDialog = ({ user, onClose }) => {
+  const [uploads, setUploads] = useState(user.dailyUploadLimit ?? '');
+  const [size, setSize] = useState(user.maxFileSize != null ? Math.round(user.maxFileSize / 1048576) : '');
+  const qc = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => adminAPI.setUserLimits(user._id, { dailyUploadLimit: uploads, maxFileSizeMB: size }),
+    onSuccess: () => {
+      toast.success('Limits saved');
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      onClose();
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
+  return (
+    <Modal isOpen onClose={onClose} title={`Limits for ${user.name}`} size="sm">
+      <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }} className="space-y-4">
+        <Field label="Uploads per day" type="number" min="0" placeholder="Plan default" value={uploads} onChange={(e) => setUploads(e.target.value)} />
+        <Field label="Max file size (MB)" type="number" min="0" placeholder="Plan default" hint="Leave a box empty to use the plan's default." value={size} onChange={(e) => setSize(e.target.value)} />
+        <button type="submit" disabled={mutation.isPending} className="btn-primary w-full">{mutation.isPending ? <Spinner size="sm" /> : 'Save'}</button>
+      </form>
+    </Modal>
+  );
+};
 
 const AdminUsersPage = () => {
+  const [limitsUser, setLimitsUser] = useState(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -91,7 +119,7 @@ const AdminUsersPage = () => {
             <table className="w-full text-sm">
               <thead className="bg-vault-dark/40">
                 <tr>
-                  {['Name', 'Email', 'Storage', 'Files', 'Joined', 'Status', 'Actions'].map((h) => (
+                  {['Name', 'Email', 'Storage', 'Files', 'Limits', 'Joined', 'Status', 'Actions'].map((h) => (
                     <th key={h} className="text-left text-[11px] uppercase tracking-wider text-gray-400 font-semibold px-4 py-3.5">{h}</th>
                   ))}
                 </tr>
@@ -110,6 +138,10 @@ const AdminUsersPage = () => {
                     <td className="px-4 py-3 text-gray-400">{user.email}</td>
                     <td className="px-4 py-3 text-gray-400 font-mono text-xs">{formatBytes(user.usedStorage)}</td>
                     <td className="px-4 py-3 text-gray-400">{user.fileCount ?? 0}</td>
+                    <td className="px-4 py-3 text-gray-400 text-xs whitespace-nowrap">
+                      {user.limits?.dailyUploads}/day · {formatBytes(user.limits?.maxFileSize, 0)}
+                      {user.limits?.plan === 'pro' && <span className="badge badge-purple ml-2">Pro</span>}
+                    </td>
                     <td className="px-4 py-3 text-gray-500 text-xs">{formatDate(user.createdAt)}</td>
                     <td className="px-4 py-3">
                       <span className={`badge ${user.isActive ? 'badge-green' : 'badge-red'}`}>
@@ -125,6 +157,14 @@ const AdminUsersPage = () => {
                           className="p-2 rounded-full text-gray-500 hover:text-white hover:bg-vault-muted transition-colors"
                         >
                           {user.isActive ? <ToggleRight size={16} className="text-emerald-400" /> : <ToggleLeft size={16} />}
+                        </button>
+                        <button
+                          onClick={() => setLimitsUser(user)}
+                          title="Change limits"
+                          aria-label={`Change limits for ${user.name}`}
+                          className="p-2 rounded-full text-gray-500 hover:text-white hover:bg-vault-muted transition-colors"
+                        >
+                          <SlidersHorizontal size={15} />
                         </button>
                         <button
                           onClick={() => setDeleteTarget(user)}
@@ -143,6 +183,8 @@ const AdminUsersPage = () => {
       </div>
 
       {!isLoading && <Pagination pagination={pagination} onPageChange={setPage} />}
+
+      {limitsUser && <LimitsDialog user={limitsUser} onClose={() => setLimitsUser(null)} />}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

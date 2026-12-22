@@ -1,243 +1,278 @@
-const path = require('path');
-const fs = require('fs');
+const mongoose = require('mongoose');
+const File = require('../models/File');
+const Folder = require('../models/Folder');
 const fileService = require('../services/fileService');
+const uploads = require('../services/uploadSessionService');
+const analytics = require('../services/analyticsService');
+const { sendMail } = require('../services/mailService');
 const ApiResponse = require('../utils/apiResponse');
-const logger = require('../utils/logger');
-const { minioClient, FILES_BUCKET } = require('../config/minio');
-const { resolveInlineContentType } = require('../utils/viewableFiles');
+const wrap = require('../utils/wrap');
+const { removeTempFile } = require('../utils/tempFiles');
+const { cleanFolder, cleanTags } = require('../utils/shareOptions');
+const { mailEnabled } = require('../config/features');
+const { httpError } = require('../utils/text');
 
+const shareUrlOf = (file) => (file.shareToken ? `${process.env.FRONTEND_URL}/share/${file.shareToken}` : null);
+
+const uploadedView = (file) => ({
+  file: {
+    id: file._id,
+    originalName: file.originalName,
+    size: file.size,
+    mimeType: file.mimeType,
+    shareToken: file.shareToken,
+    expiresAt: file.expiresAt,
+    uploadedAt: file.uploadedAt,
+    shareUrl: shareUrlOf(file),
+    isViewable: file.isViewable,
+    encrypted: file.encrypted,
+    hasPassword: file.hasPassword,
+    maxDownloads: file.maxDownloads,
+    status: file.status,
+  },
+});
+
+const parseOptions = (raw) => {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw) || {};
+  } catch (err) {
+    throw httpError(400, 'Invalid options');
+  }
+};
+
+// Whole-file upload in a single request (API clients; the website uses the
+// resumable endpoints below).
 const uploadFile = async (req, res, next) => {
   try {
-    if (!req.file) {
-      return ApiResponse.badRequest(res, 'No file provided');
-    }
-
-    const isAdmin = req.user.role === 'admin';
-
-    // Check upload limit for regular users
-    if (!isAdmin) {
-      const { limitReached, remaining } = await fileService.checkUserUploadLimit(req.user._id);
-      if (limitReached) {
-        // Remove the uploaded file since we reject it
-        fs.unlinkSync(req.file.path);
-        return ApiResponse.error(
-          res,
-          'Daily upload limit reached. You can upload 2 files per 24-hour period.',
-          429
-        );
-      }
-    }
-
-    // Fast path only: writes a DB record, no scanning/MinIO here, so this
-    // resolves immediately regardless of file size.
-    const file = await fileService.acceptUploadedFile(req.file, req.user._id, isAdmin);
-
-    // Respond right away — the client polls GET /files/:id/status for
-    // when scanning + storage actually finish.
-    const responseBody = {
-      file: {
-        id: file._id,
-        originalName: file.originalName,
-        size: file.size,
-        mimeType: file.mimeType,
-        shareToken: file.shareToken,
-        expiresAt: file.expiresAt,
-        uploadedAt: file.uploadedAt,
-        shareUrl: file.shareToken
-          ? `${process.env.FRONTEND_URL}/share/${file.shareToken}`
-          : null,
-        isViewable: file.isViewable,
-        status: file.status,
-      },
-    };
-    ApiResponse.created(res, responseBody, 'File accepted, processing');
-
-    // Slow path: scan + push to MinIO, off-request. Errors are handled
-    // internally by processUploadedFile (never throws here).
-    fileService.processUploadedFile(file._id, req.file, req.user._id);
-  } catch (err) {
-    // Clean up uploaded file on error
-    if (req.file && fs.existsSync(req.file.path)) {
-      try {
-        fs.unlinkSync(req.file.path);
-      } catch (unlinkErr) {
-        logger.error('Failed to cleanup file after upload error:', unlinkErr);
-      }
-    }
-    next(err);
-  }
-};
-
-const getUploadStatus = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const isAdmin = req.user.role === 'admin';
-    const file = await fileService.getFileStatus(id, req.user._id, isAdmin);
-
-    return ApiResponse.success(res, {
-      id: file._id,
-      status: file.status,
-      statusMessage: file.statusMessage,
-      isViewable: file.isViewable,
-      shareUrl: file.shareToken
-        ? `${process.env.FRONTEND_URL}/share/${file.shareToken}`
-        : null,
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-const downloadFile = async (req, res, next) => {
-  try {
-    const { token } = req.params;
-    const file = await fileService.getFileByToken(token);
-
-    if (!file) {
-      return ApiResponse.notFound(res, 'File not found or link has expired');
-    }
-
-    let objectStream;
-    try {
-      objectStream = await minioClient.getObject(FILES_BUCKET, file.path);
-    } catch (err) {
-      logger.error(`Object missing from MinIO: ${file.path}`, err);
-      return ApiResponse.error(res, 'File not available on server', 500);
-    }
-
-    await fileService.incrementDownloadCount(file._id);
-
-    logger.info({
-      event: 'download',
-      fileId: file._id,
-      shareToken: token,
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
-
-    // ?view=1 renders the file inline in the browser (used by the "View"
-    // button in the UI) instead of forcing a download. Only honored for
-    // file types recognized as safely viewable.
-    const wantsInline = ['1', 'true'].includes(String(req.query.view || '').toLowerCase());
-    const canViewInline = wantsInline && !!file.isViewable;
-
-    const filename = encodeURIComponent(file.originalName);
-    const disposition = canViewInline
-      ? `inline; filename="${filename}"; filename*=UTF-8''${filename}`
-      : `attachment; filename="${filename}"; filename*=UTF-8''${filename}`;
-
-    res.set({
-      'Content-Type': canViewInline
-        ? resolveInlineContentType(file.mimeType, file.isViewable)
-        : file.mimeType || 'application/octet-stream',
-      'Content-Disposition': disposition,
-      'Content-Length': file.size,
-      'X-Content-Type-Options': 'nosniff',
-    });
-
-    objectStream.on('error', (err) => {
-      logger.error(`Read stream error for file ${file._id}:`, err);
-      if (!res.headersSent) {
-        ApiResponse.error(res, 'Error reading file', 500);
-      }
-    });
-
-    objectStream.pipe(res);
-  } catch (err) {
-    next(err);
-  }
-};
-
-const deleteFile = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const isAdmin = req.user.role === 'admin';
-    await fileService.deleteFile(id, req.user._id, isAdmin);
-    return ApiResponse.success(res, null, 'File deleted successfully');
-  } catch (err) {
-    next(err);
-  }
-};
-
-const getMyFiles = async (req, res, next) => {
-  try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = Math.min(parseInt(req.query.limit) || 10, 50);
-    const search = req.query.search || '';
-
-    const result = await fileService.getUserFiles(req.user._id, page, limit, search);
-    return ApiResponse.paginated(res, result.files, result.pagination, 'Files fetched');
-  } catch (err) {
-    next(err);
-  }
-};
-
-const generateShareLink = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const isAdmin = req.user.role === 'admin';
-    const newToken = await fileService.generateNewShareLink(id, req.user._id, isAdmin);
-    const shareUrl = `${process.env.FRONTEND_URL}/share/${newToken}`;
-    return ApiResponse.success(res, { shareToken: newToken, shareUrl }, 'Share link generated');
-  } catch (err) {
-    next(err);
-  }
-};
-
-const getFileInfo = async (req, res, next) => {
-  try {
-    const { token } = req.params;
-    const file = await fileService.getFileByToken(token);
-
-    if (!file) {
-      return ApiResponse.notFound(res, 'File not found or link has expired');
-    }
-
-    return ApiResponse.success(
-      res,
-      {
-        originalName: file.originalName,
-        size: file.size,
-        mimeType: file.mimeType,
-        downloadCount: file.downloadCount,
-        uploadedAt: file.uploadedAt,
-        expiresAt: file.expiresAt,
-        ownerName: file.owner?.name || 'Unknown',
-        isViewable: file.isViewable,
-      },
-      'File info fetched'
+    if (!req.file) return ApiResponse.badRequest(res, 'No file provided');
+    await fileService.assertCanUpload(req.user);
+    const file = await fileService.acceptUploadedFile(
+      { originalName: req.file.originalname, storedName: req.file.filename, mimeType: req.file.mimetype, size: req.file.size },
+      req.user,
+      parseOptions(req.body.options)
     );
+    return ApiResponse.created(res, uploadedView(file), 'File accepted, processing');
   } catch (err) {
+    removeTempFile(req.file?.path);
     next(err);
   }
 };
 
-const getUserDashboard = async (req, res, next) => {
-  try {
-    const data = await fileService.getUserDashboardData(req.user._id);
-    return ApiResponse.success(res, data, 'Dashboard data fetched');
-  } catch (err) {
-    next(err);
+const startUpload = wrap(async (req, res) =>
+  ApiResponse.created(res, await uploads.startSession(req.user, req.body), 'Upload started'));
+
+const uploadChunk = wrap(async (req, res) => {
+  await uploads.writeChunk(req.params.id, Number(req.params.index), req.user, req);
+  return ApiResponse.success(res, null, 'Part received');
+});
+
+const completeUpload = wrap(async (req, res) => {
+  const file = await uploads.completeSession(req.params.id, req.user, parseOptions(req.body.options));
+  return ApiResponse.created(res, uploadedView(file), 'File accepted, processing');
+});
+
+const cancelUpload = wrap(async (req, res) => {
+  await uploads.cancelSession(req.params.id, req.user);
+  return ApiResponse.success(res, null, 'Upload cancelled');
+});
+
+const getUploadStatus = wrap(async (req, res) => {
+  const file = await fileService.findOwned(req.params.id, req.user);
+  return ApiResponse.success(res, {
+    id: file._id,
+    status: file.status,
+    statusMessage: file.statusMessage,
+    isViewable: file.isViewable,
+    shareToken: file.shareToken,
+    shareUrl: shareUrlOf(file),
+  });
+});
+
+const deleteFile = wrap(async (req, res) => {
+  await fileService.deleteFile(req.params.id, req.user);
+  return ApiResponse.success(res, null, 'File deleted successfully');
+});
+
+const updateFile = wrap(async (req, res) => {
+  const file = await fileService.updateFile(req.params.id, req.user, req.body);
+  return ApiResponse.success(res, { file, shareUrl: shareUrlOf(file) }, 'File updated');
+});
+
+const bulkAction = wrap(async (req, res) => {
+  const { ids, action, folder, tags } = req.body;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 || !ids.every((id) => mongoose.isValidObjectId(id))) {
+    return ApiResponse.badRequest(res, 'Select between 1 and 100 files');
   }
+  const own = { _id: { $in: ids }, owner: req.user._id };
+
+  if (action === 'delete') {
+    const files = await File.find(own);
+    for (const file of files) await fileService.performFileDeletion(file, 'manual_user');
+    return ApiResponse.success(res, { count: files.length }, `${files.length} file(s) deleted`);
+  }
+  if (action === 'move') {
+    const target = await cleanFolder(folder, req.user._id);
+    const r = await File.updateMany(own, { folder: target });
+    return ApiResponse.success(res, { count: r.matchedCount }, `${r.matchedCount} file(s) moved`);
+  }
+  if (action === 'tag') {
+    const r = await File.updateMany(own, { $addToSet: { tags: { $each: cleanTags(tags) } } });
+    return ApiResponse.success(res, { count: r.matchedCount }, `${r.matchedCount} file(s) tagged`);
+  }
+  return ApiResponse.badRequest(res, 'Unknown action');
+});
+
+const getMyFiles = wrap(async (req, res) => {
+  const { folder, tag, sort } = req.query;
+  if (folder && folder !== 'none' && !mongoose.isValidObjectId(folder)) return ApiResponse.badRequest(res, 'Invalid folder');
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 10), 50);
+  const result = await fileService.getUserFiles(req.user._id, {
+    page,
+    limit,
+    search: String(req.query.search || ''),
+    folder,
+    tag,
+    sort: String(sort || ''),
+  });
+  return res.json({
+    success: true,
+    message: 'Files fetched',
+    data: result.files,
+    tags: result.tags,
+    pagination: result.pagination,
+  });
+});
+
+const generateShareLink = wrap(async (req, res) => {
+  const shareToken = await fileService.generateNewShareLink(req.params.id, req.user);
+  return ApiResponse.success(res, { shareToken, shareUrl: shareUrlOf({ shareToken }) }, 'Share link generated');
+});
+
+const getAnalytics = wrap(async (req, res) => {
+  const file = await fileService.findOwned(req.params.id, req.user);
+  let tz = String(req.query.tz || 'UTC');
+  try {
+    Intl.DateTimeFormat('en', { timeZone: tz });
+  } catch (err) {
+    tz = 'UTC';
+  }
+  return ApiResponse.success(
+    res,
+    {
+      downloads: file.downloadCount,
+      views: file.viewCount,
+      maxDownloads: file.maxDownloads,
+      ...(await analytics.statsFor(file._id, tz)),
+    },
+    'Stats fetched'
+  );
+});
+
+const emailShareLink = wrap(async (req, res) => {
+  if (!mailEnabled()) return ApiResponse.error(res, 'Email is not available right now', 503);
+  if (!req.user.emailVerified && req.user.role !== 'admin') {
+    return ApiResponse.forbidden(res, 'Verify your own email in Settings before emailing links');
+  }
+  const to = String(req.body.to || '').trim();
+  const message = String(req.body.message || '').trim().slice(0, 500);
+  if (!/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(to)) return ApiResponse.badRequest(res, 'Enter one valid email address');
+
+  const file = await fileService.findOwned(req.params.id, req.user);
+  if (file.status !== 'ready') return ApiResponse.badRequest(res, 'This file is not ready yet');
+  if (file.encrypted) {
+    return ApiResponse.badRequest(res, 'Encrypted links hold a secret key that never reaches our server. Copy and send the link yourself');
+  }
+  const sent = await sendMail({
+    to,
+    subject: `${req.user.name} shared a file with you`,
+    lines: [
+      `${req.user.name} (${req.user.email}) shared "${file.originalName}" with you on ShareVault.`,
+      message && `Message: ${message}`,
+      file.hasPassword && 'This link needs a password. Ask the sender for it.',
+      file.expiresAt && `The link expires on ${file.expiresAt.toUTCString()}.`,
+    ].filter(Boolean),
+    button: { label: 'Open file', url: shareUrlOf(file) },
+  });
+  if (!sent) return ApiResponse.error(res, 'Could not send the email. Please try again later', 503);
+  return ApiResponse.success(res, null, `Link sent to ${to}`);
+});
+
+const getUserDashboard = wrap(async (req, res) =>
+  ApiResponse.success(res, await fileService.getUserDashboardData(req.user), 'Dashboard data fetched'));
+
+const checkUploadLimit = wrap(async (req, res) =>
+  ApiResponse.success(res, await fileService.checkUserUploadLimit(req.user), 'Upload limit status'));
+
+// ---------------------------------------------------------------------------
+// Folders
+// ---------------------------------------------------------------------------
+
+const folderName = (body) => {
+  const name = String(body.name || '').trim();
+  if (!name || name.length > 60) throw httpError(400, 'Folder name must be 1 to 60 characters');
+  return name;
+};
+const duplicateFolder = (err) => {
+  throw err.code === 11000 ? httpError(409, 'You already have a folder with that name') : err;
 };
 
-const checkUploadLimit = async (req, res, next) => {
-  try {
-    const limitData = await fileService.checkUserUploadLimit(req.user._id);
-    return ApiResponse.success(res, limitData, 'Upload limit status');
-  } catch (err) {
-    next(err);
-  }
-};
+const getFolders = wrap(async (req, res) => {
+  const [folders, counts] = await Promise.all([
+    Folder.find({ owner: req.user._id }).collation({ locale: 'en' }).sort({ name: 1 }).lean(),
+    File.aggregate([
+      { $match: { owner: req.user._id, isExpired: false, folder: { $ne: null } } },
+      { $group: { _id: '$folder', count: { $sum: 1 } } },
+    ]),
+  ]);
+  const byId = Object.fromEntries(counts.map((c) => [String(c._id), c.count]));
+  return ApiResponse.success(res, { folders: folders.map((f) => ({ ...f, fileCount: byId[f._id] || 0 })) }, 'Folders fetched');
+});
+
+const createFolder = wrap(async (req, res) => {
+  const name = folderName(req.body);
+  if ((await Folder.countDocuments({ owner: req.user._id })) >= 100) return ApiResponse.badRequest(res, 'You can have up to 100 folders');
+  const folder = await Folder.create({ owner: req.user._id, name }).catch(duplicateFolder);
+  return ApiResponse.created(res, { folder }, 'Folder created');
+});
+
+const renameFolder = wrap(async (req, res) => {
+  const folder = await Folder.findOneAndUpdate(
+    { _id: req.params.id, owner: req.user._id },
+    { name: folderName(req.body) },
+    { new: true }
+  ).catch(duplicateFolder);
+  if (!folder) return ApiResponse.notFound(res, 'Folder not found');
+  return ApiResponse.success(res, { folder }, 'Folder renamed');
+});
+
+const deleteFolder = wrap(async (req, res) => {
+  const folder = await Folder.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
+  if (!folder) return ApiResponse.notFound(res, 'Folder not found');
+  await File.updateMany({ owner: req.user._id, folder: folder._id }, { folder: null });
+  return ApiResponse.success(res, null, 'Folder deleted. Its files are still in My Files');
+});
 
 module.exports = {
   uploadFile,
+  startUpload,
+  uploadChunk,
+  completeUpload,
+  cancelUpload,
   getUploadStatus,
-  downloadFile,
   deleteFile,
+  updateFile,
+  bulkAction,
   getMyFiles,
   generateShareLink,
-  getFileInfo,
+  getAnalytics,
+  emailShareLink,
   getUserDashboard,
   checkUploadLimit,
+  getFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
 };

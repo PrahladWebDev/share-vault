@@ -17,16 +17,21 @@ import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 import DashboardPage from './pages/dashboard/DashboardPage';
 import UploadPage from './pages/dashboard/UploadPage';
 import MyFilesPage from './pages/dashboard/MyFilesPage';
+import LinksPage from './pages/dashboard/LinksPage';
 import SettingsPage from './pages/dashboard/SettingsPage';
 
 // Admin pages
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminFilesPage from './pages/admin/AdminFilesPage';
+import AdminReportsPage from './pages/admin/AdminReportsPage';
 import AdminLogsPage from './pages/admin/AdminLogsPage';
 
 // Public
 import ShareDownloadPage from './pages/ShareDownloadPage';
+import BundlePage from './pages/BundlePage';
+import RequestUploadPage from './pages/RequestUploadPage';
+import VerifyEmailPage from './pages/auth/VerifyEmailPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 const queryClient = new QueryClient({
@@ -52,6 +57,9 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/share/:token" element={<ShareDownloadPage />} />
+            <Route path="/b/:token" element={<BundlePage />} />
+            <Route path="/r/:token" element={<RequestUploadPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
 
             {/* Protected routes */}
             <Route
@@ -65,6 +73,7 @@ function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/upload" element={<UploadPage />} />
               <Route path="/files" element={<MyFilesPage />} />
+              <Route path="/links" element={<LinksPage />} />
               <Route path="/settings" element={<SettingsPage />} />
 
               {/* Admin routes */}
@@ -89,6 +98,14 @@ function App() {
                 element={
                   <ProtectedRoute adminOnly>
                     <AdminFilesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/reports"
+                element={
+                  <ProtectedRoute adminOnly>
+                    <AdminReportsPage />
                   </ProtectedRoute>
                 }
               />

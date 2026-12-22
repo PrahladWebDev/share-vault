@@ -52,3 +52,25 @@ ShareVault uses **MinIO S3-compatible object storage** for storing uploaded file
                                                       |
                                                       v
                                                sharevault-files
+```
+
+---
+
+## Features
+
+- Resumable uploads in parts, pasted screenshots, ClamAV scanning, image thumbnails
+- Links with a password, expiry, download limit, custom name, QR code, WhatsApp and email
+- One link for several files (with zip download), and request links to receive files
+- Previews for images, video, audio, PDF and text
+- Optional end-to-end encryption (AES-256-GCM in the browser; the key stays in the link)
+- Folders, tags, sorting, bulk actions
+- Per-link stats, download notifications
+- Google sign-in, two-factor authentication, email verification, device sessions
+- Admin: per-user limits, abuse reports
+- Optional paid plan through Razorpay
+
+Email, Google sign-in, Redis and Razorpay are optional. Each stays off until its
+settings are added to `backend/.env` (see `backend/.env.example`).
+
+Razorpay webhook URL: `https://<api-host>/api/billing/webhook`
+(events: `payment.captured`, `order.paid`)

@@ -56,15 +56,31 @@ const detectIsViewable = (filePath, mimeType) => {
   }
 };
 
-// Resolve the Content-Type to serve when rendering a file inline. For
-// text-like files whose browser-reported mimeType is missing or generic
-// (application/octet-stream), fall back to text/plain so the browser
-// renders it instead of downloading it.
-const resolveInlineContentType = (mimeType, isViewable) => {
-  if (isImageVideoAudioOrPdf(mimeType)) return mimeType;
-  if (mimeType && mimeType.startsWith('text/')) return mimeType;
-  if (isViewable) return 'text/plain; charset=utf-8';
-  return mimeType || 'application/octet-stream';
+// First bytes written by frontend/src/utils/crypto.js
+const hasEncryptedHeader = (filePath) => {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(4);
+    return fs.readSync(fd, buffer, 0, 4, 0) === 4 && buffer.toString('latin1') === 'SVE1';
+  } finally {
+    fs.closeSync(fd);
+  }
 };
 
-module.exports = { detectIsViewable, resolveInlineContentType };
+// Formats a browser can display without ever running script from them. SVG is
+// deliberately absent, and so is anything XML-based: both can carry script.
+const INERT_IMAGES = /^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)$/i;
+const INERT_MEDIA = /^(video|audio)\/[\w.-]+$/i;
+
+const isInertMedia = (mimeType) => INERT_IMAGES.test(mimeType || '') || INERT_MEDIA.test(mimeType || '');
+
+// Content-Type for showing a file inline. The uploader controls mimeType, so
+// everything that isn't known to be inert (HTML, SVG, JS, CSS, XML...) is shown
+// as plain text. Otherwise an uploaded page would run on our API's origin.
+const resolveInlineContentType = (mimeType) => {
+  const type = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  if (type === 'application/pdf' || isInertMedia(type)) return type;
+  return 'text/plain; charset=utf-8';
+};
+
+module.exports = { detectIsViewable, hasEncryptedHeader, resolveInlineContentType };

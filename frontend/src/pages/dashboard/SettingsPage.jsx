@@ -6,20 +6,12 @@ import { getErrorMessage } from '../../utils/formatters';
 import Spinner from '../../components/ui/Spinner';
 import TextField from '../../components/ui/TextField';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, User, Lock, Shield, Palette } from 'lucide-react';
+import { Eye, EyeOff, Lock, Palette } from 'lucide-react';
+import SecuritySettings from '../../components/settings/SecuritySettings';
+import PlanSettings from '../../components/settings/PlanSettings';
+import SectionHeader from '../../components/settings/SectionHeader';
+import ProfileSettings from '../../components/settings/ProfileSettings';
 import ThemeSwitcher from '../../components/ui/ThemeSwitcher';
-
-const SectionHeader = ({ icon: Icon, title, subtitle }) => (
-  <div className="flex items-center gap-3 mb-6">
-    <div className="h-10 w-10 rounded-2xl bg-brand-600/20 flex items-center justify-center flex-shrink-0">
-      <Icon className="h-5 w-5 text-brand-300" />
-    </div>
-    <div>
-      <h2 className="text-base font-semibold text-white leading-tight">{title}</h2>
-      {subtitle && <p className="text-xs text-gray-500 mt-0.5">{subtitle}</p>}
-    </div>
-  </div>
-);
 
 const VisibilityToggle = ({ shown, onToggle }) => (
   <button
@@ -33,7 +25,7 @@ const VisibilityToggle = ({ shown, onToggle }) => (
 );
 
 const SettingsPage = () => {
-  const { user } = useAuth();
+  const { logout } = useAuth();
   const [showCurrentPw, setShowCurrentPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
   const [isChangingPw, setIsChangingPw] = useState(false);
@@ -57,6 +49,7 @@ const SettingsPage = () => {
       });
       toast.success('Password changed. Please login again.');
       reset();
+      await logout(); // every session was ended, including this one
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -71,26 +64,8 @@ const SettingsPage = () => {
         <p className="text-sm text-gray-400 mt-1">Manage your account preferences</p>
       </div>
 
-      {/* Profile section */}
-      <div className="card !p-6 mb-5">
-        <SectionHeader icon={User} title="Profile" subtitle="Your account details" />
-        <div className="grid sm:grid-cols-2 gap-5">
-          <TextField label="Full name" value={user?.name || ''} readOnly />
-          <TextField label="Email address" type="email" value={user?.email || ''} readOnly />
-          <TextField
-            label="Role"
-            value={user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : ''}
-            leading={<Shield size={18} className="text-brand-300" />}
-            readOnly
-          />
-          <TextField
-            label="Member since"
-            value={user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}
-            readOnly
-          />
-        </div>
-        <p className="text-xs text-gray-600 mt-4">Profile editing coming soon.</p>
-      </div>
+      <ProfileSettings />
+      <PlanSettings />
 
       {/* Appearance */}
       <div className="card !p-6 mb-5">
@@ -148,6 +123,8 @@ const SettingsPage = () => {
           </div>
         </form>
       </div>
+
+      <SecuritySettings />
     </div>
   );
 };

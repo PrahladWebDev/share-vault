@@ -1,6 +1,15 @@
 const User = require('../models/User');
 const File = require('../models/File');
 const CleanupLog = require('../models/CleanupLog');
+const Report = require('../models/Report');
+const Session = require('../models/Session');
+const Folder = require('../models/Folder');
+const Bundle = require('../models/Bundle');
+const FileRequest = require('../models/FileRequest');
+const Notification = require('../models/Notification');
+const { notify } = require('../services/notificationService');
+const { limitsFor } = require('../config/features');
+const { escapeRegex } = require('../utils/text');
 const { performFileDeletion } = require('../services/fileService');
 const { runCleanup } = require('../services/cleanupService');
 const ApiResponse = require('../utils/apiResponse');
@@ -68,7 +77,7 @@ const getAllUsers = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
-    const search = req.query.search || '';
+    const search = escapeRegex(req.query.search || '');
     const skip = (page - 1) * limit;
 
     const query = { role: 'user' };
@@ -96,6 +105,7 @@ const getAllUsers = async (req, res, next) => {
     const usersWithFiles = users.map((u) => ({
       ...u,
       fileCount: fileCountMap[u._id.toString()] || 0,
+      limits: limitsFor(u),
     }));
 
     return ApiResponse.paginated(
@@ -121,11 +131,20 @@ const deleteUser = async (req, res, next) => {
     if (!user) return ApiResponse.notFound(res, 'User not found');
 
     // Delete all user's files
-    const userFiles = await File.find({ owner: id, isExpired: false });
+    const userFiles = await File.find({ owner: id });
     for (const file of userFiles) {
       await performFileDeletion(file, 'manual_admin');
     }
 
+    await Promise.all(
+      [
+        [Session, 'user'],
+        [Notification, 'user'],
+        [Folder, 'owner'],
+        [Bundle, 'owner'],
+        [FileRequest, 'owner'],
+      ].map(([Model, field]) => Model.deleteMany({ [field]: id }))
+    );
     await User.findByIdAndDelete(id);
     logger.info(`Admin ${req.user._id} deleted user ${id}`);
 
@@ -155,7 +174,7 @@ const getAllFiles = async (req, res, next) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
-    const search = req.query.search || '';
+    const search = escapeRegex(req.query.search || '');
     const skip = (page - 1) * limit;
 
     const searchMatch = search
@@ -319,7 +338,82 @@ const getStorageStats = async (req, res, next) => {
   }
 };
 
+const setUserLimits = async (req, res, next) => {
+  try {
+    const parse = (value, label, max) => {
+      if (value === null || value === undefined || value === '') return null;
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < 0 || n > max) {
+        throw Object.assign(new Error(`${label} must be a whole number from 0 to ${max}`), { statusCode: 400 });
+      }
+      return n;
+    };
+    const uploads = parse(req.body.dailyUploadLimit, 'Uploads per day', 10000);
+    const mb = parse(req.body.maxFileSizeMB, 'Max file size (MB)', 102400);
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      { dailyUploadLimit: uploads, maxFileSize: mb === null ? null : mb * 1024 * 1024 },
+      { new: true }
+    );
+    if (!user) return ApiResponse.notFound(res, 'User not found');
+    logger.info(`Admin ${req.user._id} set limits for ${user._id}: ${uploads}/day, ${mb} MB`);
+    return ApiResponse.success(res, { limits: limitsFor(user) }, 'Limits saved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getReports = async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = 20;
+    const query = req.query.status === 'all' ? {} : { status: 'open' };
+    const [reports, total] = await Promise.all([
+      Report.find(query)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('owner', 'name email')
+        .lean(),
+      Report.countDocuments(query),
+    ]);
+    return ApiResponse.paginated(res, reports, { page, limit, total, pages: Math.ceil(total / limit) }, 'Reports fetched');
+  } catch (err) {
+    next(err);
+  }
+};
+
+const resolveReport = async (req, res, next) => {
+  try {
+    const { action } = req.body;
+    if (!['dismiss', 'remove'].includes(action)) return ApiResponse.badRequest(res, 'Unknown action');
+    const report = await Report.findById(req.params.id);
+    if (!report) return ApiResponse.notFound(res, 'Report not found');
+
+    const resolved = { resolvedBy: req.user._id, resolvedAt: new Date() };
+    if (action === 'dismiss') {
+      await Report.updateOne({ _id: report._id }, { status: 'dismissed', ...resolved });
+      return ApiResponse.success(res, null, 'Report dismissed');
+    }
+
+    const file = await File.findById(report.file);
+    if (file) {
+      await performFileDeletion(file, 'reported');
+      await notify(file.owner, 'file_removed', `"${file.originalName}" was removed`, 'An admin removed this file after a report.');
+    }
+    // Every open report about the same file is settled by removing it.
+    await Report.updateMany({ file: report.file, status: 'open' }, { status: 'removed', ...resolved });
+    logger.info(`Admin ${req.user._id} removed reported file ${report.file}`);
+    return ApiResponse.success(res, null, 'File removed');
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
+  setUserLimits,
+  getReports,
+  resolveReport,
   getAdminDashboard,
   getAllUsers,
   deleteUser,

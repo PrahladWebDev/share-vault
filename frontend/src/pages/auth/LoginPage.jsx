@@ -6,31 +6,45 @@ import { getErrorMessage } from '../../utils/formatters';
 import Spinner from '../../components/ui/Spinner';
 import TextField from '../../components/ui/TextField';
 import AuthShell from '../../components/auth/AuthShell';
+import GoogleButton from '../../components/auth/GoogleButton';
+import TwoFactorStep from '../../components/auth/TwoFactorStep';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 
 const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const { login } = useAuth();
+  const [pendingToken, setPendingToken] = useState(null);
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from?.pathname || '/dashboard';
 
   const { register, handleSubmit, formState: { errors } } = useForm();
 
-  const onSubmit = async (data) => {
+  const welcome = (user) => {
+    toast.success(`Welcome back, ${user.name}!`);
+    navigate(from, { replace: true });
+  };
+
+  const signIn = async (start) => {
     setIsLoading(true);
     try {
-      const user = await login(data.email, data.password);
-      toast.success(`Welcome back, ${user.name}!`);
-      navigate(from, { replace: true });
+      const result = await start();
+      if (result.twoFactorRequired) setPendingToken(result.pendingToken);
+      else welcome(result);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
   };
+
+  const onSubmit = (data) => signIn(() => login(data.email, data.password));
+
+  if (pendingToken) {
+    return <TwoFactorStep pendingToken={pendingToken} onDone={welcome} onCancel={() => setPendingToken(null)} />;
+  }
 
   return (
     <AuthShell
@@ -86,6 +100,7 @@ const LoginPage = () => {
           {isLoading ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
+      <GoogleButton divider onCredential={(credential) => signIn(() => loginWithGoogle(credential))} />
     </AuthShell>
   );
 };

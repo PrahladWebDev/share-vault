@@ -1,9 +1,15 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { filesAPI } from '../../api/files';
+import { encryptFile, saveFileKey } from '../../utils/crypto';
+import { copyText, expiryOptionsFor } from '../../utils/share';
+import { uploadInParts } from '../../utils/uploader';
 import { formatBytes, getErrorMessage, getMimeIcon } from '../../utils/formatters';
 import Spinner from '../../components/ui/Spinner';
+import Field from '../../components/ui/Field';
+import Select from '../../components/ui/Select';
+import Toggle from '../../components/ui/Toggle';
 import toast from 'react-hot-toast';
 import {
   Upload,
@@ -21,9 +27,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-const MAX_USER_SIZE = 500 * 1024 * 1024; // 500 MB
+// Encrypting and decrypting happen in the browser, which can't handle huge files.
+const MAX_ENCRYPTED_SIZE = 1024 * 1024 * 1024;
 
-// Per-item statuses: 'pending' | 'uploading' | 'processing' | 'done' | 'error' | 'skipped'
+const DEFAULT_OPTIONS = { expiry: '', password: '', maxDownloads: '', folder: '', encrypted: false };
+
+// Per-item statuses: 'pending' | 'encrypting' | 'uploading' | 'processing' | 'done' | 'error' | 'skipped'
 // 'uploading' = bytes still going to the server (real progress %).
 // 'processing' = server has the file and is scanning it / pushing to MinIO;
 //   we poll GET /files/:id/status until this resolves to 'done' or 'error'.
@@ -87,12 +96,19 @@ const UploadPage = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { isAdmin } = useAuth();
+  const [options, setOptions] = useState(DEFAULT_OPTIONS);
+  const setOption = (key, value) => setOptions((o) => ({ ...o, [key]: value }));
 
   const { data: limitData, refetch: refetchLimit } = useQuery({
     queryKey: ['upload-limit'],
     queryFn: () => filesAPI.getUploadLimit().then((r) => r.data.data),
-    enabled: !isAdmin,
   });
+  const { data: folders = [] } = useQuery({
+    queryKey: ['folders'],
+    queryFn: () => filesAPI.getFolders().then((r) => r.data.data.folders),
+  });
+  const maxSize = limitData?.maxFileSize ?? null; // null = no limit
+  const dailyLimit = limitData?.limit;
 
   const hasQueue = queue.length > 0;
   const completed = queue.filter((q) => q.status === 'done');
@@ -105,8 +121,8 @@ const UploadPage = () => {
 
     const accepted = [];
     for (const f of incoming) {
-      if (!isAdmin && f.size > MAX_USER_SIZE) {
-        toast.error(`"${f.name}" is too large. Maximum size is ${formatBytes(MAX_USER_SIZE)}.`);
+      if (maxSize !== null && f.size > maxSize) {
+        toast.error(`"${f.name}" is too large. Maximum size is ${formatBytes(maxSize)}.`);
         continue;
       }
       accepted.push(makeQueueItem(f));
@@ -115,7 +131,33 @@ const UploadPage = () => {
 
     setBatchDone(false);
     setQueue((prev) => [...prev, ...accepted]);
-  }, [isAdmin]);
+  }, [maxSize]);
+
+  // Ctrl+V anywhere on this page adds a screenshot or copied file.
+  useEffect(() => {
+    const onPaste = (e) => {
+      const files = Array.from(e.clipboardData?.files || []);
+      if (!files.length || isUploading) return;
+      e.preventDefault();
+      const stamp = new Date().toLocaleString('sv').replace(/[: ]/g, '-');
+      addFiles(files.map((f, i) =>
+        /^image\.\w+$/.test(f.name)
+          ? new File([f], `screenshot-${stamp}${i ? `-${i}` : ''}.${f.name.split('.').pop()}`, { type: f.type })
+          : f
+      ));
+      toast.success(files.length === 1 ? 'Added from clipboard' : `${files.length} files added from clipboard`);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addFiles, isUploading]);
+
+  // Reloading mid-upload is recoverable, but worth a warning.
+  useEffect(() => {
+    if (!isUploading) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isUploading]);
 
   const handleDrop = useCallback((e) => {
     e.preventDefault();
@@ -145,6 +187,13 @@ const UploadPage = () => {
     setBatchDone(false);
 
     let limitReachedMidBatch = false;
+    const apiOptions = {
+      ...(options.expiry && { expiresInHours: options.expiry === 'never' ? null : Number(options.expiry) }),
+      ...(options.password && { password: options.password }),
+      ...(options.maxDownloads && { maxDownloads: Number(options.maxDownloads) }),
+      ...(options.folder && { folder: options.folder }),
+      ...(options.encrypted && { encrypted: true }),
+    };
 
     for (const item of pending) {
       if (limitReachedMidBatch) {
@@ -152,19 +201,35 @@ const UploadPage = () => {
         continue;
       }
 
-      updateItem(item.id, { status: 'uploading', progress: 0, error: null });
+      if (options.encrypted && item.file.size > MAX_ENCRYPTED_SIZE) {
+        updateItem(item.id, { status: 'error', error: 'Encrypted files can be up to 1 GB' });
+        continue;
+      }
+      updateItem(item.id, { status: options.encrypted ? 'encrypting' : 'uploading', progress: 0, error: null });
 
       try {
-        const formData = new FormData();
-        formData.append('file', item.file);
+        const { file } = item;
+        let blob = file;
+        let secret = null;
+        if (options.encrypted) {
+          const encrypted = await encryptFile(file, (pct) => updateItem(item.id, { progress: pct }));
+          blob = encrypted.blob;
+          secret = encrypted.key;
+          updateItem(item.id, { status: 'uploading', progress: 0 });
+        }
 
-        // This now resolves as soon as the server finishes receiving the
-        // bytes (multer writes the temp file) — it no longer waits for
-        // virus scanning or the MinIO push, so it won't stall on big files.
-        const res = await filesAPI.upload(formData, (pct) =>
-          updateItem(item.id, { progress: pct })
-        );
-        const accepted = res.data.data.file;
+        // Resolves once the server has every part; scanning and storing come next.
+        const accepted = await uploadInParts({
+          blob,
+          name: file.name,
+          mimeType: file.type,
+          options: apiOptions,
+          // Each encryption uses a new key, so those can't resume after a reload.
+          fingerprint: secret ? `enc:${item.id}:${secret.slice(0, 6)}` : `${file.name}:${file.size}:${file.lastModified}`,
+          onProgress: (pct) => updateItem(item.id, { progress: pct }),
+          onRetry: (retrying) => updateItem(item.id, { retrying }),
+        });
+        if (secret) saveFileKey(accepted.id, secret);
 
         updateItem(item.id, { status: 'processing', progress: 100, result: accepted });
 
@@ -179,7 +244,7 @@ const UploadPage = () => {
             result: {
               ...accepted,
               isViewable: outcome.status.isViewable,
-              shareUrl: outcome.status.shareUrl,
+              shareUrl: secret ? `${outcome.status.shareUrl}#k=${secret}` : outcome.status.shareUrl,
             },
           });
         } else {
@@ -202,23 +267,29 @@ const UploadPage = () => {
 
     qc.invalidateQueries(['dashboard-stats']);
     qc.invalidateQueries(['my-files']);
-    if (!isAdmin) refetchLimit();
+    refetchLimit();
   };
 
-  const handleCopyLink = (item) => {
+  const handleCopyLink = async (item) => {
     if (!item.result?.shareUrl) return;
-    navigator.clipboard.writeText(item.result.shareUrl);
+    if (!(await copyText(item.result.shareUrl))) {
+      toast.error('Could not copy the link');
+      return;
+    }
     setCopiedId(item.id);
     toast.success('Link copied!');
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleCopyAllLinks = () => {
+  const handleCopyAllLinks = async () => {
     const lines = completed
       .filter((q) => q.result?.shareUrl)
       .map((q) => `${q.result.originalName} - ${q.result.shareUrl}`);
     if (!lines.length) return;
-    navigator.clipboard.writeText(lines.join('\n'));
+    if (!(await copyText(lines.join('\n')))) {
+      toast.error('Could not copy the links');
+      return;
+    }
     setCopiedAll(true);
     toast.success('All links copied!');
     setTimeout(() => setCopiedAll(false), 2500);
@@ -233,7 +304,7 @@ const UploadPage = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Upload Files</h1>
           <p className="text-gray-400 text-sm mt-1">
-            {isAdmin ? 'Unlimited uploads with no size restrictions' : `${limitData?.remaining ?? 2} of 2 uploads remaining today`}
+            {isAdmin ? 'Unlimited uploads with no size restrictions' : `${limitData?.remaining ?? '–'} of ${dailyLimit ?? '–'} uploads remaining today`}
           </p>
         </div>
       </div>
@@ -244,7 +315,7 @@ const UploadPage = () => {
           <AlertTriangle className="h-5 w-5 text-yellow-400 flex-shrink-0" />
           <div>
             <p className="text-sm font-medium text-yellow-300">Daily limit reached</p>
-            <p className="text-xs text-yellow-500 mt-0.5">You've used both uploads for the current 24-hour window.</p>
+            <p className="text-xs text-yellow-500 mt-0.5">You've used all {dailyLimit} uploads for the current 24-hour window.</p>
           </div>
         </div>
       )}
@@ -287,12 +358,39 @@ const UploadPage = () => {
           <p className="text-base font-medium text-white mb-1">
             {isDragging ? 'Drop to add' : 'Drop files here'}
           </p>
-          <p className="text-sm text-gray-500">or click to browse · select multiple files</p>
+          <p className="text-sm text-gray-500">or click to browse · or paste a screenshot</p>
           <p className="text-xs text-gray-600 mt-3">
-            {isAdmin ? 'Any file type, any size' : `Up to ${formatBytes(MAX_USER_SIZE)} each · All file types`}
+            {isAdmin ? 'Any file type, any size' : `Up to ${formatBytes(maxSize)} each · All file types`}
           </p>
         </div>
       </div>
+
+      {/* Sharing options, applied to every file in this batch */}
+      {hasQueue && !allSettled && (
+        <fieldset disabled={isUploading} className="card mt-6 space-y-4 disabled:opacity-60">
+          <legend className="sr-only">Sharing options</legend>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Select label="Link expires after" value={options.expiry} onChange={(e) => setOption('expiry', e.target.value)}>
+              <option value="">{isAdmin ? 'Default (never)' : 'Default (1 day)'}</option>
+              {expiryOptionsFor(limitData?.maxExpiryHours).filter((o) => (isAdmin ? o.hours : o.hours !== 24)).map((o) => (
+                <option key={o.label} value={o.hours}>{o.label}</option>
+              ))}
+            </Select>
+            <Field label="Download limit" type="number" min="1" placeholder="No limit" value={options.maxDownloads} onChange={(e) => setOption('maxDownloads', e.target.value)} />
+            <Field label="Password" autoComplete="off" maxLength={72} placeholder="No password" value={options.password} onChange={(e) => setOption('password', e.target.value)} />
+            <Select label="Folder" value={options.folder} onChange={(e) => setOption('folder', e.target.value)}>
+              <option value="">No folder</option>
+              {folders.map((f) => <option key={f._id} value={f._id}>{f.name}</option>)}
+            </Select>
+          </div>
+          <Toggle
+            checked={options.encrypted}
+            onChange={(v) => setOption('encrypted', v)}
+            label="End-to-end encryption"
+            description="Only people with the full link can open the file, not even us. There is no preview or virus scan, the file name stays visible to us, and a lost link can't be recovered."
+          />
+        </fieldset>
+      )}
 
       {/* Queue */}
       {hasQueue && (
@@ -318,7 +416,7 @@ const UploadPage = () => {
                     <XCircle className="h-5 w-5 text-red-400" />
                   ) : item.status === 'skipped' ? (
                     <AlertTriangle className="h-5 w-5 text-yellow-400" />
-                  ) : item.status === 'uploading' || item.status === 'processing' ? (
+                  ) : ['encrypting', 'uploading', 'processing'].includes(item.status) ? (
                     <Loader2 className="h-5 w-5 text-brand-400 animate-spin" />
                   ) : (
                     getMimeIcon(item.file.type)
@@ -328,13 +426,14 @@ const UploadPage = () => {
                   <p className="text-sm font-medium text-white truncate">{item.file.name}</p>
                   <p className="text-xs text-gray-500">
                     {formatBytes(item.file.size)}
-                    {item.status === 'uploading' && ` · Uploading ${item.progress}%`}
+                    {item.status === 'encrypting' && ` · Encrypting ${item.progress}%`}
+                    {item.status === 'uploading' && (item.retrying ? ' · Connection lost, trying again…' : ` · Uploading ${item.progress}%`)}
                     {item.status === 'processing' && ' · Scanning & storing…'}
                     {item.status === 'error' && ` · ${item.error}`}
                     {item.status === 'skipped' && ` · ${item.error}`}
                     {item.status === 'done' && ' · Uploaded'}
                   </p>
-                  {item.status === 'uploading' && (
+                  {['encrypting', 'uploading'].includes(item.status) && (
                     <div className="w-full bg-vault-muted rounded-full h-1.5 mt-2 overflow-hidden">
                       <div
                         className="relative bg-gradient-to-r from-brand-600 to-brand-400 h-1.5 rounded-full transition-all duration-300 overflow-hidden"
@@ -377,7 +476,7 @@ const UploadPage = () => {
                   >
                     {copiedId === item.id ? <Check size={13} className="text-green-300" /> : <Copy size={13} />}
                   </button>
-                  {item.result.isViewable && (
+                  {item.result.isViewable && !item.result.hasPassword && !item.result.maxDownloads && (
                     <a
                       href={filesAPI.getViewUrl(item.result.shareToken)}
                       target="_blank"
@@ -452,7 +551,7 @@ const UploadPage = () => {
                   <p className="text-[11px] text-gray-500 truncate font-mono">{item.result?.shareUrl}</p>
                 </div>
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  {item.result?.isViewable && (
+                  {item.result?.isViewable && !item.result.hasPassword && !item.result.maxDownloads && (
                     <a
                       href={filesAPI.getViewUrl(item.result.shareToken)}
                       target="_blank"
@@ -499,12 +598,12 @@ const UploadPage = () => {
       {!isAdmin && !hasQueue && (
         <div className="mt-6 grid grid-cols-2 gap-3">
           <div className="card text-center">
-            <p className="text-2xl sm:text-3xl font-bold text-white tracking-tight font-mono">{limitData?.remaining ?? 2}</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tracking-tight font-mono">{limitData?.remaining ?? '–'}</p>
             <p className="text-xs text-gray-500 mt-0.5">Uploads left today</p>
           </div>
           <div className="card text-center">
-            <p className="text-sm font-bold text-white">24h</p>
-            <p className="text-xs text-gray-500 mt-0.5">Auto-expiry on upload</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tracking-tight font-mono">1–{Math.round((limitData?.maxExpiryHours || 168) / 24)}d</p>
+            <p className="text-xs text-gray-500 mt-0.5">Auto-expiry, you choose</p>
           </div>
         </div>
       )}

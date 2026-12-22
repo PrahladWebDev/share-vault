@@ -79,6 +79,23 @@ const fileSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    // Organisation
+    folder: { type: mongoose.Schema.Types.ObjectId, ref: 'Folder', default: null, index: true },
+    tags: { type: [String], default: [] },
+    // Sharing rules. passwordHash is never sent to clients — use hasPassword.
+    passwordHash: { type: String, default: null, select: false },
+    hasPassword: { type: Boolean, default: false },
+    maxDownloads: { type: Number, default: null, min: 1 },
+    lastDownloadAt: { type: Date, default: null },
+    viewCount: { type: Number, default: 0, min: 0 },
+    // End-to-end encrypted in the browser: the server only ever holds
+    // ciphertext, so it can't be scanned, previewed or thumbnailed.
+    encrypted: { type: Boolean, default: false },
+    // MinIO key of the generated preview image (images only)
+    thumbPath: { type: String, default: null },
+    // Set when someone else uploaded this through a file-request link
+    fileRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'FileRequest', default: null, index: true },
+    uploaderName: { type: String, default: null, maxlength: 60 },
   },
   {
     timestamps: true,

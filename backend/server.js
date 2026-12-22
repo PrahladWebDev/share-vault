@@ -9,7 +9,7 @@ const path = require('path');
 const connectDB = require('./config/database');
 const { initMinio } = require('./config/minio');
 const logger = require('./utils/logger');
-const { globalLimiter } = require('./middleware/rateLimiter');
+const { globalLimiter, memberLimiter } = require('./middleware/rateLimiter');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { startCleanupJob } = require('./services/cleanupService');
 
@@ -17,6 +17,11 @@ const { startCleanupJob } = require('./services/cleanupService');
 const authRoutes = require('./routes/auth');
 const fileRoutes = require('./routes/files');
 const adminRoutes = require('./routes/admin');
+const requestRoutes = require('./routes/requests');
+const bundleRoutes = require('./routes/bundles');
+const miscRoutes = require('./routes/misc');
+const queue = require('./services/queueService');
+const { processUploadedFile } = require('./services/fileService');
 
 const app = express();
 
@@ -53,12 +58,13 @@ app.use(
     origin: process.env.FRONTEND_URL || 'http://localhost:3000',
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Range'],
   })
 );
 
 // Body parsing
-app.use(express.json({ limit: '10kb' }));
+// rawBody: payment webhooks are signed over the exact bytes received
+app.use(express.json({ limit: '10kb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 app.use(cookieParser());
 
@@ -73,6 +79,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 // Global rate limiter
 app.use(globalLimiter);
+app.use(memberLimiter);
 
 // Health check
 app.get('/health', (req, res) => {
@@ -88,6 +95,9 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/requests', requestRoutes);
+app.use('/api/bundles', bundleRoutes);
+app.use('/api', miscRoutes);
 
 // 404 Handler
 app.use(notFoundHandler);
@@ -105,10 +115,14 @@ initMinio()
     const server = app.listen(PORT, () => {
       logger.info(`ShareVault server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
       startCleanupJob();
+      queue
+        .start(processUploadedFile)
+        .catch((err) => logger.error(`Queue failed to start: ${err.message}`));
     });
 
     const gracefulShutdown = (signal) => {
       logger.info(`${signal} received. Shutting down gracefully...`);
+      queue.stop();
       server.close(() => {
         logger.info('HTTP server closed');
         process.exit(0);

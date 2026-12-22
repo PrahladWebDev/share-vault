@@ -1,101 +1,82 @@
 const cron = require('node-cron');
+const path = require('path');
 const File = require('../models/File');
 const CleanupLog = require('../models/CleanupLog');
+const FileRequest = require('../models/FileRequest');
+const UploadSession = require('../models/UploadSession');
 const logger = require('../utils/logger');
-const { releaseUserStorage } = require('../utils/storageUsage');
-const { minioClient, FILES_BUCKET } = require('../config/minio');
+const { TMP_DIR, removeTempFile } = require('../utils/tempFiles');
+const { performFileDeletion } = require('./fileService');
 
 let isRunning = false;
+
+const cleanFiles = async (query, reason) => {
+  const result = { deleted: 0, failed: 0, bytes: 0 };
+  const files = await File.find(query);
+
+  for (const file of files) {
+    try {
+      await performFileDeletion(file, reason);
+      result.deleted += 1;
+      result.bytes += file.size;
+    } catch (err) {
+      result.failed += 1;
+      logger.error(`Failed to clean up file ${file._id}: ${err.message}`);
+      // isExpired hides the file right away. It stays in the query below, so
+      // the next run tries again; only the first failure is logged.
+      if (!file.isExpired) {
+        await File.updateOne({ _id: file._id }, { isExpired: true });
+        await CleanupLog.create({
+          fileId: file._id,
+          userId: file.owner,
+          originalName: file.originalName,
+          storedName: file.storedName,
+          fileSize: file.size,
+          reason: 'cron_cleanup',
+          status: 'failed',
+          notes: err.message,
+        });
+      }
+    }
+  }
+  return result;
+};
 
 const runCleanup = async () => {
   if (isRunning) {
     logger.warn('Cleanup already running, skipping this cycle');
     return;
   }
-
   isRunning = true;
   const startTime = Date.now();
-  logger.info('Starting cleanup job...');
-
-  let deletedCount = 0;
-  let failedCount = 0;
-  let totalSizeReclaimed = 0;
 
   try {
-    // Find all expired files that haven't been marked yet
-    const expiredFiles = await File.find({
-      isAdminFile: false,
-      isExpired: false,
-      expiresAt: { $lte: new Date() },
-    }).populate('owner', '_id usedStorage');
+    const now = new Date();
+    // Files already marked isExpired are included on purpose: skipping them is
+    // what used to leave them in MinIO forever.
+    const expired = await cleanFiles({ $or: [{ expiresAt: { $lte: now } }, { isExpired: true }] }, 'expired');
+    // Used-up downloads get an hour, so the last one can finish.
+    const usedUp = await cleanFiles(
+      {
+        maxDownloads: { $ne: null },
+        $expr: { $gte: ['$downloadCount', '$maxDownloads'] },
+        lastDownloadAt: { $lte: new Date(now - 60 * 60 * 1000) },
+      },
+      'download_limit'
+    );
 
-    logger.info(`Found ${expiredFiles.length} expired files to clean up`);
-
-    for (const file of expiredFiles) {
-      try {
-        // Delete object from MinIO. statObject first so we can still log
-        // whether it was actually present (removeObject itself is silent
-        // on a missing key, mirroring the old fs.existsSync check).
-        let fsDeleted = false;
-        try {
-          await minioClient.statObject(FILES_BUCKET, file.path);
-          await minioClient.removeObject(FILES_BUCKET, file.path);
-          fsDeleted = true;
-        } catch (statErr) {
-          logger.warn(`Object not found in MinIO: ${file.path}`);
-        }
-
-        // Update user storage usage — only for files that were counted
-        // (status 'ready'); failed/rejected uploads never added to it.
-        if (file.owner && file.status === 'ready') {
-          await releaseUserStorage(file.owner._id, file.size);
-        }
-
-        // Create cleanup log
-        await CleanupLog.create({
-          fileId: file._id,
-          userId: file.owner?._id,
-          originalName: file.originalName,
-          storedName: file.storedName,
-          fileSize: file.size,
-          reason: 'expired',
-          status: fsDeleted ? 'success' : 'partial',
-          deletedAt: new Date(),
-          notes: fsDeleted ? null : 'File was not found on disk',
-        });
-
-        // Delete MongoDB document
-        await File.findByIdAndDelete(file._id);
-
-        totalSizeReclaimed += file.size;
-        deletedCount++;
-      } catch (fileErr) {
-        failedCount++;
-        logger.error(`Failed to clean up file ${file._id}: ${fileErr.message}`);
-
-        // Mark as expired to prevent repeated attempts
-        await File.findByIdAndUpdate(file._id, { isExpired: true });
-
-        await CleanupLog.create({
-          fileId: file._id,
-          userId: file.owner?._id,
-          originalName: file.originalName,
-          storedName: file.storedName,
-          fileSize: file.size,
-          reason: 'cron_cleanup',
-          status: 'failed',
-          deletedAt: new Date(),
-          notes: fileErr.message,
-        });
-      }
+    const stale = await UploadSession.find({ expiresAt: { $lte: now } });
+    for (const s of stale) {
+      removeTempFile(path.join(TMP_DIR, `${s.storedName}.part`));
+      await s.deleteOne();
     }
+    await FileRequest.deleteMany({ expiresAt: { $lte: new Date(now - 30 * 24 * 60 * 60 * 1000) } });
 
-    const duration = Date.now() - startTime;
-    const sizeInMB = (totalSizeReclaimed / (1024 * 1024)).toFixed(2);
-
+    const deleted = expired.deleted + usedUp.deleted;
+    const failed = expired.failed + usedUp.failed;
     logger.info(
-      `Cleanup completed: ${deletedCount} deleted, ${failedCount} failed, ` +
-      `${sizeInMB} MB reclaimed in ${duration}ms`
+      `Cleanup completed: ${deleted} deleted, ${failed} failed, ` +
+        `${((expired.bytes + usedUp.bytes) / 1048576).toFixed(2)} MB reclaimed in ${Date.now() - startTime}ms`
     );
   } catch (err) {
     logger.error(`Cleanup job failed: ${err.message}`, { stack: err.stack });
@@ -105,11 +86,7 @@ const runCleanup = async () => {
 };
 
 const startCleanupJob = () => {
-  // Run every 10 minutes
-  cron.schedule('*/10 * * * *', async () => {
-    await runCleanup();
-  });
-
+  cron.schedule('*/10 * * * *', runCleanup);
   logger.info('Cleanup cron job scheduled: every 10 minutes');
 };
 

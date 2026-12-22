@@ -19,7 +19,7 @@ const ForgotPasswordPage = () => {
     try {
       await authAPI.forgotPassword(data.email);
       setSent(true);
-      toast.success('Reset instructions sent (check dev console/email)');
+      toast.success('If the account exists, a reset email is on its way');
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {

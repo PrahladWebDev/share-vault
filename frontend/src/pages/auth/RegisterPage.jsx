@@ -6,13 +6,16 @@ import { getErrorMessage } from '../../utils/formatters';
 import Spinner from '../../components/ui/Spinner';
 import TextField from '../../components/ui/TextField';
 import AuthShell from '../../components/auth/AuthShell';
+import GoogleButton from '../../components/auth/GoogleButton';
+import TwoFactorStep from '../../components/auth/TwoFactorStep';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, UserPlus } from 'lucide-react';
 
 const RegisterPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const { register: registerUser } = useAuth();
+  const [pendingToken, setPendingToken] = useState(null);
+  const { register: registerUser, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm();
@@ -30,6 +33,21 @@ const RegisterPage = () => {
       setIsLoading(false);
     }
   };
+
+  // The Google account may already have a ShareVault account, with 2FA on.
+  const onGoogle = async (credential) => {
+    try {
+      const result = await loginWithGoogle(credential);
+      if (result.twoFactorRequired) setPendingToken(result.pendingToken);
+      else navigate('/dashboard');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+
+  if (pendingToken) {
+    return <TwoFactorStep pendingToken={pendingToken} onDone={() => navigate('/dashboard')} onCancel={() => setPendingToken(null)} />;
+  }
 
   return (
     <AuthShell
@@ -112,6 +130,7 @@ const RegisterPage = () => {
           </button>
         </div>
       </form>
+      <GoogleButton divider onCredential={onGoogle} />
     </AuthShell>
   );
 };
