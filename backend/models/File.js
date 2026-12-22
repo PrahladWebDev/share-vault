@@ -103,7 +103,6 @@ const fileSchema = new mongoose.Schema(
 );
 
 fileSchema.index({ owner: 1, uploadedAt: -1 });
-fileSchema.index({ shareToken: 1 });
 fileSchema.index({ expiresAt: 1, isExpired: 1 });
 fileSchema.index({ createdAt: -1 });
 
