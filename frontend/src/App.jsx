@@ -32,6 +32,7 @@ import ShareDownloadPage from './pages/ShareDownloadPage';
 import BundlePage from './pages/BundlePage';
 import RequestUploadPage from './pages/RequestUploadPage';
 import VerifyEmailPage from './pages/auth/VerifyEmailPage';
+import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import NotFoundPage from './pages/NotFoundPage';
 
 const queryClient = new QueryClient({
@@ -59,6 +60,8 @@ function App() {
             <Route path="/share/:token" element={<ShareDownloadPage />} />
             <Route path="/b/:token" element={<BundlePage />} />
             <Route path="/r/:token" element={<RequestUploadPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
 
             {/* Protected routes */}

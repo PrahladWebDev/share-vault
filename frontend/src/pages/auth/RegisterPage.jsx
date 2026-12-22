@@ -122,7 +122,8 @@ const RegisterPage = () => {
 
         <div className="pt-1">
           <p className="text-xs text-gray-500 mb-4">
-            By creating an account you agree to our <span className="text-brand-300">Terms of Service</span>.
+            By creating an account you agree to our <Link to="/terms" className="text-brand-300 underline">Terms of Service</Link> and{' '}
+            <Link to="/privacy" className="text-brand-300 underline">Privacy Policy</Link>.
           </p>
           <button type="submit" disabled={isLoading} className="btn-primary w-full min-h-[48px] text-base">
             {isLoading ? <Spinner size="sm" /> : <UserPlus size={18} />}

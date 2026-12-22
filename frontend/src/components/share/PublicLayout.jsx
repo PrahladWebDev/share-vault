@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileX, Lock } from 'lucide-react';
 import Logo from '../ui/Logo';
+import LegalLinks from '../ui/LegalLinks';
 import Spinner from '../ui/Spinner';
 import Field from '../ui/Field';
 import { getErrorMessage } from '../../utils/formatters';
@@ -18,6 +19,7 @@ export const PublicLayout = ({ children, wide = false }) => (
     <main className="flex-1 flex items-center justify-center px-5 py-10">
       <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'}`}>{children}</div>
     </main>
+    <LegalLinks className="pb-6" />
   </div>
 );
 

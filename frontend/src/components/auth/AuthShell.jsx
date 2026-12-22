@@ -1,4 +1,5 @@
 import { ShieldCheck, Clock, Link2 } from 'lucide-react';
+import LegalLinks from '../ui/LegalLinks';
 import Logo, { LogoMark, Wordmark } from '../ui/Logo';
 
 const FEATURES = [
@@ -69,6 +70,7 @@ const AuthShell = ({ icon: Icon, title, subtitle, children, footer }) => (
         </div>
 
         {footer && <div className="mt-6 text-center text-sm text-gray-400">{footer}</div>}
+        <LegalLinks className="mt-6" />
       </div>
     </div>
   </div>
