@@ -20,14 +20,15 @@ const { generateShareToken } = require('../utils/tokenGenerator');
 const NOT_FOUND = 'File not found or link has expired';
 const USED_UP = 'This link has reached its download limit';
 
-const canPreview = (file) => file.isViewable && !file.encrypted && !file.maxDownloads;
+const canPreview = (file, own) => file.isViewable && !file.encrypted && (own || !file.maxDownloads);
 
 const getFileInfo = wrap(async (req, res) => {
   const file = await fileService.getFileByToken(req.params.token);
   if (!file) return ApiResponse.notFound(res, NOT_FOUND);
   // Nothing about a protected file is shown before the password, name included.
-  if (!checkKey(file, req.query.k).ok) return ApiResponse.success(res, { locked: true }, 'Password required');
-  if (fileService.isUsedUp(file)) return ApiResponse.error(res, USED_UP, 410);
+  const access = checkKey(file, req.query.k);
+  if (!access.ok) return ApiResponse.success(res, { locked: true }, 'Password required');
+  if (!access.own && fileService.isUsedUp(file)) return ApiResponse.error(res, USED_UP, 410);
 
   return ApiResponse.success(
     res,
@@ -40,7 +41,7 @@ const getFileInfo = wrap(async (req, res) => {
       uploadedAt: file.uploadedAt,
       expiresAt: file.expiresAt,
       ownerName: file.owner?.name || 'Unknown',
-      isViewable: canPreview(file),
+      isViewable: canPreview(file, access.own),
       hasThumb: !!file.thumbPath && !file.maxDownloads,
       encrypted: file.encrypted,
     },

@@ -1,4 +1,5 @@
 import api from './axios';
+import { isTextFile } from '../utils/textFile';
 
 const API = process.env.REACT_APP_API_URL || '/api';
 const withKey = (url, key) => (key ? `${url}${url.includes('?') ? '&' : '?'}k=${encodeURIComponent(key)}` : url);
@@ -19,6 +20,10 @@ export const filesAPI = {
 
   // Links. `key` unlocks password-protected files (see unlock) or the owner's own.
   getViewUrl: (token, key) => withKey(`${API}/files/share/${token}?view=1`, key),
+  // Where a View button leads: text files to our viewer page, the rest to the file
+  // itself. The key goes after # so it stays out of server logs.
+  getOpenUrl: (token, mimeType, key) =>
+    isTextFile(mimeType) ? `/view/${token}${key ? `#a=${encodeURIComponent(key)}` : ''}` : filesAPI.getViewUrl(token, key),
   getDownloadUrl: (token, key) => withKey(`${API}/files/share/${token}`, key),
   getThumbUrl: (token, key) => withKey(`${API}/files/share/${token}/thumb`, key),
   getFileInfo: (token, key) => api.get(withKey(`/files/share/${token}/info`, key)),

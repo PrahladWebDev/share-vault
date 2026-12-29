@@ -29,6 +29,7 @@ import AdminLogsPage from './pages/admin/AdminLogsPage';
 
 // Public
 import ShareDownloadPage from './pages/ShareDownloadPage';
+import TextViewerPage from './pages/TextViewerPage';
 import BundlePage from './pages/BundlePage';
 import RequestUploadPage from './pages/RequestUploadPage';
 import VerifyEmailPage from './pages/auth/VerifyEmailPage';
@@ -58,6 +59,7 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/share/:token" element={<ShareDownloadPage />} />
+            <Route path="/view/:token" element={<TextViewerPage />} />
             <Route path="/b/:token" element={<BundlePage />} />
             <Route path="/r/:token" element={<RequestUploadPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />

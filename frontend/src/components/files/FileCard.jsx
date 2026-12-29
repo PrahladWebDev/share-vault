@@ -231,7 +231,7 @@ const FileCard = ({ file, onDelete, onShare, onEdit, onStats, onTag, selected, o
 
           {viewable && (
             <ActionButton
-              href={filesAPI.getViewUrl(file.shareToken, file.ownerKey)}
+              href={filesAPI.getOpenUrl(file.shareToken, file.mimeType, file.ownerKey)}
               icon={Eye}
               label="View"
             />

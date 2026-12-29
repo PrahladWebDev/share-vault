@@ -284,3 +284,36 @@
     background-size: 28px 28px;
   }
 }
+
+/* ================================================================ */
+/* Text viewer (pages/TextViewerPage.jsx)                            */
+/* ================================================================ */
+.viewer { height: 100dvh; }
+.viewer-body { line-height: 1.65; }
+.viewer-code { @apply font-mono py-3 text-gray-200; min-width: max-content; tab-size: 4; }
+.viewer-body.is-wrapped .viewer-code { min-width: 0; }
+.viewer-block { content-visibility: auto; contain-intrinsic-size: auto calc(var(--lines) * 1.65em); }
+.viewer-body:not(.is-wrapped) .viewer-block { content-visibility: visible; }
+.viewer-line { display: flex; }
+.viewer-line:hover { background: rgb(255 255 255 / 0.03); }
+.viewer-line.is-current { background: rgb(var(--brand-500) / 0.18); }
+.viewer-number {
+  @apply text-gray-500 bg-vault-dark;
+  position: sticky; left: 0; flex: none; box-sizing: content-box;
+  width: calc(var(--digits) * 1ch); padding: 0 1em 0 1.1em; margin-right: 0.9em;
+  text-align: right; user-select: none; border-right: 1px solid rgb(var(--vault-border));
+}
+.viewer-line code { flex: 1; min-width: 0; padding-right: 1.2em; white-space: pre; font-family: inherit; }
+.is-wrapped .viewer-line code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer mark { background: #facc15; color: #1a1625; border-radius: 3px; }
+
+.viewer .hljs-comment, .viewer .hljs-quote { color: #8b93a7; font-style: italic; }
+.viewer .hljs-keyword, .viewer .hljs-selector-tag, .viewer .hljs-literal, .viewer .hljs-section, .viewer .hljs-doctag { color: #c4a7ff; }
+.viewer .hljs-string, .viewer .hljs-regexp, .viewer .hljs-addition, .viewer .hljs-attribute { color: #86efac; }
+.viewer .hljs-number, .viewer .hljs-symbol, .viewer .hljs-bullet, .viewer .hljs-link, .viewer .hljs-meta { color: #fdba74; }
+.viewer .hljs-title, .viewer .hljs-name, .viewer .hljs-selector-id, .viewer .hljs-selector-class { color: #7dd3fc; }
+.viewer .hljs-attr, .viewer .hljs-variable, .viewer .hljs-template-variable, .viewer .hljs-params, .viewer .hljs-property { color: #93c5fd; }
+.viewer .hljs-type, .viewer .hljs-built_in, .viewer .hljs-class .hljs-title { color: #fde68a; }
+.viewer .hljs-deletion { color: #fca5a5; }
+.viewer .hljs-emphasis { font-style: italic; }
+.viewer .hljs-strong { font-weight: 700; }

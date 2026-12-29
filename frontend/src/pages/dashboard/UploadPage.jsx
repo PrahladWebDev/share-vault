@@ -478,7 +478,7 @@ const UploadPage = () => {
                   </button>
                   {item.result.isViewable && !item.result.hasPassword && !item.result.maxDownloads && (
                     <a
-                      href={filesAPI.getViewUrl(item.result.shareToken)}
+                      href={filesAPI.getOpenUrl(item.result.shareToken, item.result.mimeType)}
                       target="_blank"
                       rel="noreferrer"
                       className="btn-secondary text-xs flex-shrink-0 py-1.5"
@@ -553,7 +553,7 @@ const UploadPage = () => {
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   {item.result?.isViewable && !item.result.hasPassword && !item.result.maxDownloads && (
                     <a
-                      href={filesAPI.getViewUrl(item.result.shareToken)}
+                      href={filesAPI.getOpenUrl(item.result.shareToken, item.result.mimeType)}
                       target="_blank"
                       rel="noreferrer"
                       title="View"

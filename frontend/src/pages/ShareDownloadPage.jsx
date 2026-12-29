@@ -186,7 +186,7 @@ const ShareDownloadPage = () => {
 
         <div className="flex flex-col-reverse sm:flex-row gap-3">
           {info.isViewable && (
-            <a href={viewUrl} target="_blank" rel="noreferrer" className="btn-secondary flex-1 min-h-[48px] text-base">
+            <a href={filesAPI.getOpenUrl(token, info.mimeType, accessKey)} target="_blank" rel="noreferrer" className="btn-secondary flex-1 min-h-[48px] text-base">
               <Eye size={18} />
               Open
             </a>

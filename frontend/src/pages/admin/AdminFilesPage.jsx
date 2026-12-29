@@ -126,7 +126,7 @@ const AdminFilesPage = () => {
                       <div className="flex items-center justify-end gap-1">
                         {file.shareToken && file.isViewable && (
                           <a
-                            href={filesAPI.getViewUrl(file.shareToken)}
+                            href={filesAPI.getOpenUrl(file.shareToken, file.mimeType)}
                             target="_blank"
                             rel="noreferrer"
                             title="View"
