@@ -6,6 +6,7 @@ import { encryptFile, saveFileKey } from '../../utils/crypto';
 import { copyText, expiryOptionsFor } from '../../utils/share';
 import { uploadInParts } from '../../utils/uploader';
 import { formatBytes, getErrorMessage, getMimeIcon } from '../../utils/formatters';
+import UploadZone from '../../components/files/UploadZone';
 import Spinner from '../../components/ui/Spinner';
 import Field from '../../components/ui/Field';
 import Select from '../../components/ui/Select';
@@ -16,14 +17,10 @@ import {
   X,
   FileCheck,
   AlertTriangle,
-  CloudUpload,
   Copy,
   Check,
   Eye,
   ExternalLink,
-  XCircle,
-  CheckCircle2,
-  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -85,14 +82,42 @@ const makeQueueItem = (file) => ({
   error: null,
 });
 
+const CORNER = { done: [Check, 'bg-emerald-500'], error: [X, 'bg-red-500'], skipped: [AlertTriangle, 'bg-yellow-600'] };
+
+/** File icon with a ring that fills while uploading and a small mark when finished. */
+const FileBadge = ({ item }) => {
+  const busy = ['encrypting', 'uploading', 'processing'].includes(item.status);
+  const [Mark, tone] = CORNER[item.status] || [];
+  return (
+    <div className="relative h-11 w-11 flex-shrink-0 flex items-center justify-center rounded-full bg-brand-600/15 text-xl">
+      {getMimeIcon(item.file.type)}
+      {busy && (
+        <svg viewBox="0 0 44 44" className={`absolute inset-0 -rotate-90 ${item.status === 'processing' ? 'animate-spin' : ''}`} aria-hidden="true">
+          <circle cx="22" cy="22" r="20" fill="none" strokeWidth="3" className="stroke-vault-muted" />
+          <circle
+            cx="22" cy="22" r="20" fill="none" strokeWidth="3" strokeLinecap="round" pathLength="100"
+            strokeDasharray={`${item.status === 'processing' ? 30 : item.progress} 100`}
+            className="stroke-brand-400 transition-all duration-300"
+          />
+        </svg>
+      )}
+      {Mark && (
+        <span className={`absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-full flex items-center justify-center text-white ring-2 ring-vault-panel animate-pop-in ${tone}`}>
+          <Mark size={12} strokeWidth={3} />
+        </span>
+      )}
+    </div>
+  );
+};
+
 const UploadPage = () => {
   const [queue, setQueue] = useState([]);
-  const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [batchDone, setBatchDone] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const fileInputRef = useRef(null);
+  const zoneRef = useRef(null);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { isAdmin } = useAuth();
@@ -151,6 +176,11 @@ const UploadPage = () => {
     return () => window.removeEventListener('paste', onPaste);
   }, [addFiles, isUploading]);
 
+  // The Upload button is below the files, so bring the progress into view
+  useEffect(() => {
+    if (isUploading) zoneRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [isUploading]);
+
   // Reloading mid-upload is recoverable, but worth a warning.
   useEffect(() => {
     if (!isUploading) return undefined;
@@ -158,13 +188,6 @@ const UploadPage = () => {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [isUploading]);
-
-  const handleDrop = useCallback((e) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (isUploading) return;
-    addFiles(e.dataTransfer.files);
-  }, [addFiles, isUploading]);
 
   const removeItem = (id) => {
     setQueue((prev) => prev.filter((q) => q.id !== id));
@@ -298,6 +321,31 @@ const UploadPage = () => {
   const limitReached = !isAdmin && limitData?.limitReached;
   const allSettled = hasQueue && queue.every((q) => ['done', 'error', 'skipped'].includes(q.status));
 
+  // Whole-batch progress, counted in bytes so one big file weighs more than a small one
+  const totalBytes = queue.reduce((sum, q) => sum + q.file.size, 0);
+  const sentBytes = queue.reduce((sum, q) => {
+    if (q.status === 'pending' || q.status === 'encrypting') return sum;
+    return sum + (q.status === 'uploading' ? (q.file.size * q.progress) / 100 : q.file.size);
+  }, 0);
+  const percent = totalBytes ? Math.min(100, Math.floor((sentBytes / totalBytes) * 100)) : 0;
+  const active = queue.find((q) => ['encrypting', 'uploading', 'processing'].includes(q.status));
+
+  let zone = { mode: 'idle', title: 'Drop your files here', detail: 'Get a private link to share in seconds' };
+  if (isUploading) {
+    const position = active ? `File ${queue.indexOf(active) + 1} of ${queue.length}` : '';
+    zone = active?.status === 'processing' && percent === 100
+      ? { mode: 'scanning', title: options.encrypted ? 'Saving…' : 'Checking for viruses…', detail: 'Almost done. Big files take a little longer' }
+      : {
+        mode: 'uploading',
+        title: active?.status === 'encrypting' ? 'Encrypting…' : active?.status === 'processing' && !options.encrypted ? 'Checking for viruses…' : active?.retrying ? 'Connection lost, trying again…' : 'Uploading…',
+        detail: `${position} · ${formatBytes(sentBytes, 1)} of ${formatBytes(totalBytes, 1)}`,
+      };
+  } else if (allSettled && completed.length) {
+    zone = { mode: 'done', title: completed.length === 1 ? 'Your file is ready' : `${completed.length} files are ready`, detail: 'Copy a link below, or add more files' };
+  } else if (hasQueue) {
+    zone = { mode: 'idle', title: allSettled ? 'Nothing was uploaded' : 'Ready to upload', detail: `${queue.length} file${queue.length !== 1 ? 's' : ''} · ${formatBytes(totalBytes, 1)}` };
+  }
+
   return (
     <div className="page-container max-w-3xl">
       <div className="mb-8 flex items-start justify-between gap-4">
@@ -320,54 +368,21 @@ const UploadPage = () => {
         </div>
       )}
 
-      {/* Drop zone */}
-      <div
-        onDragOver={(e) => { e.preventDefault(); if (!isUploading) setIsDragging(true); }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => !isUploading && fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-3xl p-8 transition-all duration-300 text-center ${
-          isUploading ? 'cursor-default opacity-70' : 'cursor-pointer'
-        } ${
-          isDragging
-            ? 'border-brand-500 bg-brand-900/20 scale-[1.02] animate-drop-glow'
-            : limitReached
-            ? 'border-vault-border opacity-50 cursor-not-allowed'
-            : 'border-vault-border hover:border-brand-600/50 hover:bg-brand-900/10 hover:scale-[1.01]'
-        }`}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
-          disabled={limitReached || isUploading}
+      <div ref={zoneRef} className="scroll-mt-24">
+        <UploadZone
+          {...zone}
+          percent={percent}
+          compact={hasQueue}
+          disabled={limitReached}
+          inputRef={fileInputRef}
+          onFiles={addFiles}
+          hint={isAdmin ? 'Any file type, any size' : `Up to ${formatBytes(maxSize)} each · All file types`}
         />
-
-        <div className="flex flex-col items-center">
-          <div
-            className={`p-4 rounded-full mb-4 border transition-all duration-300 ${
-              isDragging
-                ? 'bg-brand-600/20 border-brand-500/50 animate-float'
-                : 'bg-vault-muted border-vault-border'
-            }`}
-          >
-            <CloudUpload className={`h-10 w-10 transition-colors duration-300 ${isDragging ? 'text-brand-400' : 'text-gray-500'}`} />
-          </div>
-          <p className="text-base font-medium text-white mb-1">
-            {isDragging ? 'Drop to add' : 'Drop files here'}
-          </p>
-          <p className="text-sm text-gray-500">or click to browse · or paste a screenshot</p>
-          <p className="text-xs text-gray-600 mt-3">
-            {isAdmin ? 'Any file type, any size' : `Up to ${formatBytes(maxSize)} each · All file types`}
-          </p>
-        </div>
       </div>
 
       {/* Sharing options, applied to every file in this batch */}
-      {hasQueue && !allSettled && (
-        <fieldset disabled={isUploading} className="card mt-6 space-y-4 disabled:opacity-60">
+      {hasQueue && !allSettled && !isUploading && (
+        <fieldset className="card mt-6 space-y-4">
           <legend className="sr-only">Sharing options</legend>
           <div className="grid sm:grid-cols-2 gap-4">
             <Select label="Link expires after" value={options.expiry} onChange={(e) => setOption('expiry', e.target.value)}>
@@ -397,7 +412,7 @@ const UploadPage = () => {
         <div className="mt-6 space-y-2">
           <div className="flex items-center justify-between mb-1">
             <p className="text-sm font-medium text-gray-300">
-              {queue.length} file{queue.length !== 1 ? 's' : ''} selected
+              {allSettled ? 'Your links' : `${queue.length} file${queue.length !== 1 ? 's' : ''} selected`}
             </p>
             {!isUploading && (
               <button onClick={clearAll} className="text-xs text-gray-500 hover:text-red-400 transition-colors">
@@ -409,19 +424,7 @@ const UploadPage = () => {
           {queue.map((item) => (
             <div key={item.id} className="card py-3 px-4 animate-slide-up">
               <div className="flex items-center gap-3">
-                <div className="text-xl flex-shrink-0">
-                  {item.status === 'done' ? (
-                    <CheckCircle2 className="h-5 w-5 text-emerald-400 animate-pop-in" />
-                  ) : item.status === 'error' ? (
-                    <XCircle className="h-5 w-5 text-red-400" />
-                  ) : item.status === 'skipped' ? (
-                    <AlertTriangle className="h-5 w-5 text-yellow-400" />
-                  ) : ['encrypting', 'uploading', 'processing'].includes(item.status) ? (
-                    <Loader2 className="h-5 w-5 text-brand-400 animate-spin" />
-                  ) : (
-                    getMimeIcon(item.file.type)
-                  )}
-                </div>
+                <FileBadge item={item} />
                 <div className="text-left flex-1 min-w-0">
                   <p className="text-sm font-medium text-white truncate">{item.file.name}</p>
                   <p className="text-xs text-gray-500">
@@ -462,12 +465,12 @@ const UploadPage = () => {
 
               {/* Per-file result: share link + view */}
               {item.status === 'done' && item.result?.shareUrl && (
-                <div className="mt-3 pt-3 border-t border-vault-border flex items-center gap-2 animate-fade-in">
+                <div className="mt-3 pt-3 border-t border-vault-border flex flex-wrap sm:flex-nowrap items-center gap-2 animate-fade-in">
                   <input
                     type="text"
                     readOnly
                     value={item.result.shareUrl}
-                    className="input-field text-xs font-mono py-1.5"
+                    className="input-field basis-full sm:basis-0 sm:flex-1 text-xs font-mono py-1.5"
                     onClick={(e) => e.target.select()}
                   />
                   <button
@@ -487,6 +490,9 @@ const UploadPage = () => {
                       View
                     </a>
                   )}
+                  <a href={item.result.shareUrl} target="_blank" rel="noreferrer" title="Open share page" aria-label="Open share page" className="icon-btn !h-9 !w-9 flex-shrink-0">
+                    <ExternalLink size={16} />
+                  </a>
                 </div>
               )}
             </div>
@@ -537,50 +543,6 @@ const UploadPage = () => {
               {copiedAll ? <Check size={13} className="text-green-300" /> : <Copy size={13} />}
               Copy All Links
             </button>
-          </div>
-
-          <div className="space-y-2">
-            {completed.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center gap-3 p-2.5 bg-vault-dark/60 rounded-xl border border-vault-border"
-              >
-                <span className="text-lg flex-shrink-0">{getMimeIcon(item.result?.mimeType)}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-white truncate">{item.result?.originalName}</p>
-                  <p className="text-[11px] text-gray-500 truncate font-mono">{item.result?.shareUrl}</p>
-                </div>
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  {item.result?.isViewable && !item.result.hasPassword && !item.result.maxDownloads && (
-                    <a
-                      href={filesAPI.getOpenUrl(item.result.shareToken, item.result.mimeType)}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="View"
-                      className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-vault-muted transition-colors"
-                    >
-                      <Eye size={14} />
-                    </a>
-                  )}
-                  <a
-                    href={item.result?.shareUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Open share page"
-                    className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-vault-muted transition-colors"
-                  >
-                    <ExternalLink size={14} />
-                  </a>
-                  <button
-                    onClick={() => handleCopyLink(item)}
-                    title="Copy link"
-                    className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-vault-muted transition-colors"
-                  >
-                    {copiedId === item.id ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
-                  </button>
-                </div>
-              </div>
-            ))}
           </div>
 
           <div className="flex gap-2 mt-4">
