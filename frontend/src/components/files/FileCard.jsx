@@ -25,6 +25,7 @@ import {
 import { filesAPI } from '../../api/files';
 import { copyText, missingKey, shareUrlFor } from '../../utils/share';
 import toast from 'react-hot-toast';
+import FileTypeBackdrop from './FileTypeBackdrop';
 
 // Tinted tile background per file type — mirrors the switch in getMimeIcon
 // so the icon sits on a color that hints at the file type at a glance.
@@ -110,11 +111,13 @@ const FileCard = ({ file, onDelete, onShare, onEdit, onStats, onTag, selected, o
 
   return (
     <div
-      className={`card group min-w-0 overflow-hidden animate-slide-up transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/30 hover:border-brand-600/40 ${selected ? '!border-brand-500 !bg-brand-600/10' : ''}`}
+      className={`card group relative min-w-0 overflow-hidden animate-slide-up transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/30 hover:border-brand-600/40 ${selected ? '!border-brand-500 !bg-brand-600/10' : ''}`}
       style={{ animationDelay: `${Math.min(index, 10) * 40}ms`, animationFillMode: 'backwards' }}
     >
+      <FileTypeBackdrop name={file.originalName} mimeType={file.mimeType} />
+
       {/* ================= FILE INFO ================= */}
-      <div className="flex items-start gap-3 min-w-0">
+      <div className="relative flex items-start gap-3 min-w-0">
         {/* File Icon tile */}
         <div
           className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl flex-shrink-0 transition-transform duration-300 group-hover:scale-105 ${getTileClasses(file.mimeType)}`}
@@ -176,7 +179,7 @@ const FileCard = ({ file, onDelete, onShare, onEdit, onStats, onTag, selected, o
       </div>
 
       {/* ================= META CHIPS ================= */}
-      <div className="flex items-center flex-wrap gap-1.5 mt-3">
+      <div className="relative flex items-center flex-wrap gap-1.5 mt-3">
         {file.expiresAt && (
           <span
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors duration-300 ${
@@ -214,7 +217,7 @@ const FileCard = ({ file, onDelete, onShare, onEdit, onStats, onTag, selected, o
       </div>
 
       {/* ================= ACTIONS ================= */}
-      <div className="flex items-center justify-between mt-3 pt-2 border-t border-vault-border/60">
+      <div className="relative flex items-center justify-between mt-3 pt-2 border-t border-vault-border/60">
         <div className="flex items-center flex-wrap">
           {shareUrl && (
             <ActionButton
